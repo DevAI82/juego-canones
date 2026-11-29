@@ -107,6 +107,55 @@ export function mirrored(view) {
   };
 }
 
+// A duel of three or four as whoever plays `side` sees it: their side as
+// the left one, whose player's they take the place of -- everything kept
+// by side changes names between the two. (A copy. No ground changes hands:
+// in such a duel the armies are shown by side, duelStage.js.) Each player
+// keeps the number of their place in the duel (`seats`, for their names).
+// The left side's own player, and somebody only watching, see it as it is.
+export function seenFrom(view, side) {
+  const order = view.order || ["left", "right"];
+  if (!side || side === "left" || !order.includes(side)) return view;
+  const name = (s) => (s === side ? "left" : s === "left" ? side : s);
+  const keyed = (o) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([key, value]) => [name(key), value])) : o);
+  // (In the duel's own order, so that what is listed by side reads the same.)
+  const ordered = (o) => {
+    const renamed = keyed(o);
+    return renamed && order.every((s) => s in renamed) ? Object.fromEntries(order.map((s) => [s, renamed[s]])) : renamed;
+  };
+  const m = view.musical;
+  const last = view.lastRound;
+  const seats = Object.fromEntries(order.map((s, i) => [name(s), (m && m.seats && m.seats[s]) || i + 1]));
+  return {
+    ...view,
+    wins: ordered(view.wins),
+    winner: view.winner ? name(view.winner) : view.winner,
+    sides: ordered(view.sides),
+    units: view.units.map((u) => ({ ...u, side: name(u.side) })),
+    shots: view.shots.map((shot) => ({ ...shot, side: name(shot.side) })),
+    lastRound: last
+      ? {
+          ...last,
+          winner: name(last.winner),
+          income: ordered(last.income),
+          ...(last.speed ? { speed: { ...last.speed, side: last.speed.side ? name(last.speed.side) : last.speed.side, spare: ordered(last.speed.spare) } } : {}),
+        }
+      : last,
+    musical: m
+      ? {
+          ...m,
+          seats,
+          ...Object.fromEntries(
+            ["bots", "cpus", "think", "marks", "from", "held", "owed", "reload", "tally", "asks", "shoots", "loaded", "stats", "totals"]
+              .filter((part) => m[part])
+              .map((part) => [part, ordered(m[part])]),
+          ),
+          events: m.events.map((event) => ({ ...event, side: name(event.side) })),
+        }
+      : m,
+  };
+}
+
 export function createNetFight() {
   let fight = null; // which fight the rest is of: its song and round
   let clock = null; // s into the song, here

@@ -675,3 +675,79 @@ test("a Duelo Matemático between two players: each answers their own questions,
   // And a musical duel is still one of keys.
   assert.equal((await musicalDuel()).view("A").state.musical.quiz, undefined);
 });
+
+// ------------------------------------------------------------ a duel of three or four
+// (The user's, 2026-11-29: up to four players, each a person on their own
+// device or the CPU at a level -- duelParty.js.)
+
+test("a duel of four on the home network: people take the free seats, the computer shops by itself, and each plays their own side", async () => {
+  const s = setup();
+  const { host, view, run } = s;
+  const players = [{ kind: "human" }, { kind: "cpu", level: "easy" }, { kind: "human" }, { kind: "cpu", level: "hard" }];
+  assert.deepEqual(await host.act("A", { type: "newDuel", arena: 1, musical: true, math: true, players }), { ok: true });
+  let v = view("A");
+  assert.equal(v.net.kind, "duel");
+  assert.equal(v.net.you, "left");
+  assert.deepEqual(Object.keys(v.net.sides), ["left", "third"], "the seats are the people's");
+  assert.equal(v.net.waiting, true);
+  assert.deepEqual(v.state.order, ["left", "right", "third", "fourth"]);
+  assert.deepEqual(v.state.musical.cpus, { right: "easy", fourth: "hard" });
+  assert.equal(v.state.sides.right.ready && v.state.sides.fourth.ready, true, "the computer has shopped");
+  // The computer's sides aren't seats; the free one is the other person's.
+  assert.equal((await host.act("B", { type: "join", side: "right" })).ok, false);
+  assert.deepEqual(await host.act("B", { type: "join", side: "third" }), { ok: true });
+  assert.equal(view("B").net.you, "third");
+  assert.equal(view("A").net.waiting, false);
+  assert.equal((await host.act("C", { type: "join", side: "third" })).ok, false, "taken");
+  // Each shops for their own side, and the fight waits for both people.
+  assert.equal((await host.act("A", { type: "duelBuy", unitType: "tank" })).ok, true);
+  assert.equal((await host.act("B", { type: "duelBuy", unitType: "tank" })).ok, true);
+  assert.deepEqual(await host.act("A", { type: "duelReady" }), { ok: true });
+  assert.equal(view("A").state.phase, "buy");
+  assert.deepEqual(await host.act("B", { type: "duelReady" }), { ok: true });
+  run(0.2);
+  v = view("B");
+  assert.equal(v.state.phase, "combat");
+  assert.equal(new Set(v.state.units.map((u) => u.side)).size, 4);
+  // B answers its own question.
+  const asked = v.state.musical.asks.third[0];
+  for (let guard = 0; songAt(view("A")) < asked.open + 1; guard++) {
+    assert.ok(guard < 2000);
+    view("B");
+    run(0.05);
+  }
+  v = view("B");
+  const question = questionOf(v.state.musical, v.state.musical.asks.third[0]);
+  assert.equal((await host.act("B", { type: "duelKey", lane: question.lane, at: songAt(v) })).hit, true);
+  run(0.1);
+  assert.equal(view("A").state.musical.tally.third.hits, 1);
+  assert.equal(view("A").state.musical.tally.left.hits, 0);
+});
+
+test("the next round's shopping is the computer's too, and a rematch is of the same players", async () => {
+  const s = setup();
+  const { host, view, run } = s;
+  const players = [{ kind: "human" }, { kind: "human" }, { kind: "cpu", level: "medium" }];
+  await host.act("A", { type: "newDuel", arena: 1, musical: true, players });
+  await host.act("B", { type: "join", side: "right" });
+  await host.act("A", { type: "duelBuy", unitType: "soldier" });
+  await host.act("B", { type: "duelBuy", unitType: "soldier" });
+  for (let round = 0; round < 8 && view("A").state.phase !== "over"; round++) {
+    for (let guard = 0; guard < 60 && view("A").state.phase === "roundEnd"; guard++) {
+      view("B");
+      run(0.25);
+    }
+    if (view("A").state.phase === "over") break;
+    assert.equal(view("A").state.sides.third.ready, true, `round ${view("A").state.round}: the computer is ready`);
+    await playRound(s);
+  }
+  const end = view("A").state;
+  assert.equal(end.phase, "over");
+  assert.deepEqual(await host.act("B", { type: "rematch" }), { ok: true });
+  const again = view("A").state;
+  assert.deepEqual(again.order, ["left", "right", "third"]);
+  assert.deepEqual(again.musical.cpus, { third: "medium" });
+  assert.equal(again.phase, "buy");
+  assert.equal(again.sides.third.ready, true);
+  assert.equal(view("B").net.you, "right");
+});

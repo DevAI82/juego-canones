@@ -63,7 +63,7 @@ import {
 import { stagePlaces, armyHealth } from "./duelStage.js";
 import { createDuelMusicStage } from "./duelMusicStage.js";
 import { drawSong } from "./duelSongs.js";
-import { createNetFight, createOnce, mirrored } from "./duelNet.js";
+import { createNetFight, createOnce, mirrored, seenFrom } from "./duelNet.js";
 import { drawQuiz, drawQuizStats, quizLaneAt, quizStatTable } from "./duelQuizDraw.js";
 import { partySetup, partyOf, partyNames, partyOrder, humanFirst, cpusShop } from "./duelParty.js";
 import { drawPartyHud, drawPartyTags } from "./duelPartyDraw.js";
@@ -564,9 +564,12 @@ export function createDuelScreen({
     // clock, with what this player just pressed; and for whoever has the
     // right-hand side, the other way round -- the musical duel's screen is
     // its player's army on the left (duelNet.js).
-    const flipped = Boolean(remote && isMusical && side === "right");
+    // (In one of three or four, whoever has any side but the left one sees
+    // their own as the left one: seenFrom.)
+    const partyOfSeveral = Boolean(remote && isMusical && sidesOf(d).length > 2);
+    const flipped = Boolean(remote && isMusical && side && side !== "left");
     let view = !remote ? seen() : isMusical ? netFight.view(between(), side, newsAge()) : between();
-    if (flipped) view = mirrored(view);
+    if (flipped) view = partyOfSeveral ? seenFrom(view, side) : mirrored(view);
     const shownSide = flipped ? me : side || me;
     const art = picturesOf(d.arena);
     const musicalBuy = isMusical && d.phase === "buy";

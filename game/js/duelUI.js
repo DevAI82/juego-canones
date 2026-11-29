@@ -205,7 +205,12 @@ export function duelResult(state, side, gained, profile, rival = "computer") {
 // is nothing to tell.
 export function duelNotice(net, address) {
   if (!net.you) return "Estás viendo el duelo de otros dos jugadores";
-  if (net.waiting) return `Esperando al otro jugador: que abra ${address} en su aparato`;
+  if (net.waiting) {
+    // (A duel of several: everybody still to come.)
+    const missing = Object.values(net.sides || {}).filter((seat) => !seat.connected).length;
+    if (missing > 1) return `Esperando a ${missing} jugadores: que abran ${address} en su aparato`;
+    return `Esperando al otro jugador: que abra ${address} en su aparato`;
+  }
   if (net.gone && net.gone !== net.you) return "El rival se ha desconectado. Esperando a que vuelva…";
   if (net.pausedBy && net.pausedBy !== net.you) return "Pausa: el rival ha parado el duelo";
   return "";

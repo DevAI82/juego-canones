@@ -64,6 +64,7 @@ import {
 import { createDuelState, duelView, buyUnit, sellUnit, moveUnit, upgradeUnit, setReady, SIDES as DUEL_SIDES } from "./duel.js";
 import { createMusicalDuel, pressKey, releaseKey } from "./duelRhythm.js";
 import { drawSong } from "./duelSongs.js";
+import { partySetup, partyOf, cpusShop } from "./duelParty.js";
 
 const AUTO_ARMY_EVERY = 0.25; // s between the automatic army's looks, as in solo play
 // s a musical duel's key may take from its player's finger to here (it says
@@ -156,14 +157,20 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
   // musical one takes the next song of a shuffled round of them (as
   // against the computer, duelScreen.js) and is played by both; `math`,
   // its keys are the answers to questions (a Duelo Matemático).
+  // `players`: who plays a musical one of several (duelParty.js: up to
+  // four, each a person or the computer at a level; two people unless
+  // told). The computer's sides shop for themselves.
   let songs = {};
-  function freshDuel(arena, waiting, musical = false, math = false) {
+  const TWO_PEOPLE = [{ kind: "human" }, { kind: "human" }];
+  function freshDuel(arena, waiting, musical = false, math = false, players = null) {
     const options = { arena: Number(arena), seed: Math.floor(Math.random() * 0x7fffffff), timed: true };
     let next;
     if (musical) {
       const drawn = drawSong(songs);
       songs = drawn.bag;
-      next = createMusicalDuel({ ...options, song: drawn.song, slack: KEY_SLACK, quiz: math });
+      const setup = partySetup(Array.isArray(players) ? players : TWO_PEOPLE);
+      next = createMusicalDuel({ ...options, song: drawn.song, slack: KEY_SLACK, quiz: math, players: setup.players, cpus: setup.cpus });
+      cpusShop(next);
     } else {
       next = createDuelState(options);
     }
@@ -235,10 +242,15 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
         // «Duelo» against another player: whoever creates it is the left
         // side; the right one is for the second player to join.
         if (seats && !mayChangeGame(seats, playerId, t)) return refuse("game-in-progress");
-        const nextSeats = createSeats(DUEL_SIDES);
-        nextSeats.waiting = true;
-        sit(nextSeats, "left", playerId, t);
-        setGame(freshDuel(body.arena, true, Boolean(body.musical), Boolean(body.math)), nextSeats);
+        // The seats are the people's: of a musical duel of several, the
+        // sides the computer doesn't play (duelParty.js); whoever creates
+        // it takes the first, and it waits for the others.
+        const people = body.musical && Array.isArray(body.players) ? partySetup(body.players).humans : DUEL_SIDES;
+        if (people.length === 0) return refuse("nobody");
+        const nextSeats = createSeats(people.join() === DUEL_SIDES.join() ? DUEL_SIDES : people);
+        nextSeats.waiting = people.length > 1;
+        sit(nextSeats, people[0], playerId, t);
+        setGame(freshDuel(body.arena, nextSeats.waiting, Boolean(body.musical), Boolean(body.math), body.players), nextSeats);
         return ok;
       }
       case "restart":
@@ -267,7 +279,10 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
           seats.pausedBy = null;
           seats.gone = null;
           seats.waiting = false;
-          setGame(freshDuel(state.arena, false, Boolean(state.musical), Boolean(state.musical && state.musical.quiz)), seats);
+          setGame(
+            freshDuel(state.arena, false, Boolean(state.musical), Boolean(state.musical && state.musical.quiz), state.musical ? partyOf(state) : null),
+            seats,
+          );
           return ok;
         }
         if (!state.gameOver) return refuse("not-over");
@@ -335,6 +350,8 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
     }
     if (!isDuel(state)) saves.tick(state);
     stepGame(state, dt);
+    // (A musical duel's sides the computer plays: it shops as each purchase opens.)
+    if (isDuel(state) && state.musical) cpusShop(state);
     if (seats && isVersus(state) && seats.attack.auto && isConnected(seats, "attack", t) && !state.paused) {
       autoClock += dt;
       if (autoClock >= AUTO_ARMY_EVERY) {

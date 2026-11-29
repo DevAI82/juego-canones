@@ -300,3 +300,11 @@ test("a round of several players: its banner says who took it, and the duel's re
   two.wins = { left: 3, right: 1 };
   assert.equal(duelResult(two, "left", gained, profile, "computer").score, "3 – 1");
 });
+
+test("a duel of several waiting for its players says how many are still to come", () => {
+  const seat = (connected) => ({ taken: connected, connected, ready: false });
+  const net = { you: "left", waiting: true, sides: { left: seat(true), third: seat(false), fourth: seat(false) } };
+  assert.equal(duelNotice(net, "http://casa:8421"), "Esperando a 2 jugadores: que abran http://casa:8421 en su aparato");
+  net.sides.third = seat(true);
+  assert.equal(duelNotice(net, "http://casa:8421"), "Esperando al otro jugador: que abra http://casa:8421 en su aparato");
+});

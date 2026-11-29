@@ -6,7 +6,8 @@ import { TRACKS } from "./duelTracks.js";
 import { HIT_WINDOW, MARK, createMusicalDuel, stepMusicalDuel, pressKey, songClock, questionOf } from "./duelRhythm.js";
 import { QUIZ_LANES } from "./duelQuiz.js";
 import { ARENA } from "./duelArenas.js";
-import { RESYNC, serverClock, createOnce, createNetFight, mirrored } from "./duelNet.js";
+import { RESYNC, serverClock, createOnce, createNetFight, mirrored, seenFrom } from "./duelNet.js";
+import { partyNames } from "./duelParty.js";
 
 // (As the musical duel's other tests: on the song written as notes.)
 for (const id of Object.keys(TRACKS)) delete TRACKS[id];
@@ -313,4 +314,48 @@ test("the right-hand player's questions change sides with everything else", () =
   const ended = { ...told, lastRound: { round: 1, winner: "right", reason: "time", income: { left: 50, right: 75 }, speed: { side: "right", prize: 15, spare: { left: 0.2, right: 0.7 } } } };
   assert.deepEqual(mirrored(ended).lastRound.speed, { side: "left", prize: 15, spare: { left: 0.7, right: 0.2 } });
   assert.equal(mirrored({ ...ended, lastRound: { ...ended.lastRound, speed: { side: null, prize: 15, spare: { left: 0, right: 0 } } } }).lastRound.speed.side, null);
+});
+
+// (Three and four players: the user's, 2026-11-29.)
+test("in a duel of several, whoever plays a side sees it as the left one: everything of theirs and the left side's changes places", () => {
+  const start = { money: 5000 };
+  const s = createMusicalDuel({ arena: 1, seed: 7, slack: SLACK, quiz: true, players: 4, cpus: { right: "easy" }, left: start, right: start, third: start, fourth: start });
+  for (const side of ["left", "right", "third", "fourth"]) {
+    assert.ok(buyUnit(s, side, side === "third" ? "rocket" : "tank").ok);
+    setReady(s, side);
+  }
+  stepMusicalDuel(s, STEP);
+  runTo(s, s.musical.asks.third[0].open + 1);
+  pressKey(s, "third", questionOf(s.musical, s.musical.asks.third[0]).lane);
+  s.wins.third = 2;
+  s.lastRound = { round: 1, winner: "third", reason: "wipe", income: { left: 50, right: 50, third: 75, fourth: 50 }, speed: { side: "third", prize: 15, spare: { left: 0, right: 0.1, third: 0.9, fourth: 0 } } };
+  const told = news(s, "third");
+  const seen = seenFrom(told, "third");
+  assert.deepEqual(seen.order, told.order);
+  assert.equal(seen.wins.left, 2);
+  assert.equal(seen.wins.third, told.wins.left);
+  assert.deepEqual(seen.sides.left, told.sides.third);
+  assert.deepEqual(seen.sides.third, told.sides.left);
+  assert.deepEqual(seen.sides.right, told.sides.right, "the others stay as they were");
+  for (const part of ["marks", "from", "tally", "asks", "stats", "totals", "reload", "loaded"]) {
+    assert.deepEqual(seen.musical[part].left, told.musical[part].third, part);
+    assert.deepEqual(seen.musical[part].third, told.musical[part].left, part);
+    assert.deepEqual(seen.musical[part].fourth, told.musical[part].fourth, part);
+  }
+  assert.deepEqual(seen.musical.cpus, { right: "easy" });
+  assert.equal(seen.units.find((u) => u.type === "rocket").side, "left");
+  assert.equal(seen.units.filter((u) => u.side === "third").length, 1);
+  seen.units.forEach((u, i) => assert.equal(u.id, told.units[i].id));
+  assert.ok(seen.musical.events.some((e) => e.side === "left" && e.kind === "hit"));
+  assert.deepEqual(seen.lastRound, { round: 1, winner: "left", reason: "wipe", income: { left: 75, right: 50, third: 50, fourth: 50 }, speed: { side: "left", prize: 15, spare: { left: 0.9, right: 0.1, third: 0, fourth: 0 } } });
+  // Each keeps the name of the place they have in the duel.
+  assert.deepEqual(partyNames(seen, "left"), { left: "Tú", right: "CPU fácil", third: "Jugador 1", fourth: "Jugador 4" });
+  // Nothing of the news is touched; the left side's own player sees it as it is.
+  assert.deepEqual(told, news(s, "third"));
+  assert.equal(seenFrom(told, "left"), told);
+  assert.equal(seenFrom(told, null), told);
+  const back = seenFrom(seen, "third");
+  assert.deepEqual(back.wins, told.wins);
+  assert.deepEqual(back.musical.tally, told.musical.tally);
+  assert.equal(seenFrom({ ...told, winner: "third" }, "third").winner, "left");
 });

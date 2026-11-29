@@ -77,11 +77,14 @@ export function cpusShop(state) {
 // person by their place in the duel.
 export function partyNames(view, me) {
   const cpus = (view.musical && view.musical.cpus) || {};
+  // (A duel seen from a side of its own -- duelNet.js's seenFrom -- says
+  // which place each side's player has in it.)
+  const seats = (view.musical && view.musical.seats) || {};
   const names = {};
   sidesOf(view).forEach((side, i) => {
     if (side === me) names[side] = "Tú";
     else if (cpus[side]) names[side] = `CPU ${LEVEL_NAMES[cpus[side]] || LEVEL_NAMES.medium}`;
-    else names[side] = `Jugador ${i + 1}`;
+    else names[side] = `Jugador ${seats[side] || i + 1}`;
   });
   return names;
 }
