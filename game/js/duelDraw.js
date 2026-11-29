@@ -5,15 +5,20 @@
 //
 // drawDuel paints one frame from a `scene`; it keeps nothing between
 // frames and changes nothing in the duel.
-import { ARENA, ZONES, arenaOf } from "./duelArenas.js";
-import { DUEL_UNITS, SIDES, otherSide, unitStats } from "./duel.js";
-import { duelHud, duelHint, roundBanner } from "./duelUI.js";
+import { ARENA, arenaOf } from "./duelArenas.js";
+import { DUEL_UNITS, otherSide, unitStats, sidesOf, zoneOf, facingOf } from "./duel.js";
+import { duelHud, duelHint, duelScores, roundBanner } from "./duelUI.js";
+import { partyNames } from "./duelParty.js";
 
-// Each side's colour: the left one blue, the right one red.
-export const SIDE_COLOR = { left: "#4aa3ff", right: "#ff5a4a" };
+// Each side's colour: the left one blue, the right one red; of three or
+// four, the third green and the fourth gold. PAINT: what its units are
+// painted (main.js's drawUnit).
+export const SIDE_COLOR = { left: "#4aa3ff", right: "#ff5a4a", third: "#3fd96b", fourth: "#ffcf3f" };
+const PAINT = { left: "blue", right: "red", third: "green", fourth: "gold" };
+// A duel made from a list of players (duelParty.js), or of more than two:
+// its players go by name, each with a line in the score.
+const ofSeveral = (view) => Boolean(view.cpus) || sidesOf(view).length > 2;
 const FOREGROUND_ALPHA = 0.92; // as the levels' foregrounds: what's behind still shows a little
-
-const facing = (side) => (side === "left" ? 0 : Math.PI);
 
 // ------------------------------------------------------------ the ground
 
@@ -43,14 +48,16 @@ function drawPlainGround(ctx, arena) {
 }
 
 // While shopping: each side's zone, so that it's plain where units may be
-// placed and where the rival's will appear. (`watching`: somebody who plays
-// neither side.)
-function drawZones(ctx, side, watching) {
+// placed and where the rivals' will appear. (`watching`: somebody who plays
+// no side.)
+function drawZones(ctx, view, side, watching) {
+  const sides = sidesOf(view);
+  const names = ofSeveral(view) ? partyNames(view, watching ? null : side) : null;
   ctx.save();
   ctx.lineWidth = 2;
   ctx.setLineDash([10, 8]);
-  for (const s of SIDES) {
-    const z = ZONES[s];
+  for (const s of sides) {
+    const z = zoneOf(s, view);
     ctx.globalAlpha = s === side ? 0.16 : 0.08;
     ctx.fillStyle = SIDE_COLOR[s];
     ctx.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
@@ -64,10 +71,20 @@ function drawZones(ctx, side, watching) {
   ctx.textAlign = "center";
   ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
   ctx.shadowBlur = 4;
-  for (const s of SIDES) {
-    const z = ZONES[s];
+  for (const s of sides) {
+    const z = zoneOf(s, view);
     ctx.fillStyle = SIDE_COLOR[s];
-    const name = watching ? (s === "left" ? "ZONA AZUL" : "ZONA ROJA") : s === side ? "TU ZONA" : "ZONA RIVAL";
+    const name = names
+      ? s === side && !watching
+        ? "TU ZONA"
+        : names[s].toUpperCase()
+      : watching
+        ? s === "left"
+          ? "ZONA AZUL"
+          : "ZONA ROJA"
+        : s === side
+          ? "TU ZONA"
+          : "ZONA RIVAL";
     ctx.fillText(name, (z.x0 + z.x1) / 2, z.y1 - 12);
   }
   ctx.restore();
@@ -107,7 +124,7 @@ function drawBar(ctx, u, side) {
 
 // One unit: its picture off the 3D model, or a disc while the sheets load.
 function drawUnit(ctx, scene, u, side, target = null) {
-  const drawn = scene.drawUnit({ ...u, paint: side === "right" ? "red" : "blue" }, target);
+  const drawn = scene.drawUnit({ ...u, paint: PAINT[side] || "red" }, target);
   if (drawn) return;
   ctx.save();
   ctx.fillStyle = SIDE_COLOR[side];
@@ -122,18 +139,23 @@ function drawUnit(ctx, scene, u, side, target = null) {
 // the last fight.
 function drawArmies(ctx, scene) {
   const { view, side, drag, selectedId } = scene;
-  const rival = otherSide(side);
-  const theirs = view.sides[rival].army.map((u) => ({ ...u, angle: facing(rival) }));
+  // (Somebody only watching sees every side so: nobody's shopping.)
+  const mineSide = scene.watching ? null : side;
   ctx.save();
   ctx.globalAlpha = 0.45;
-  for (const u of theirs) drawRing(ctx, u, rival);
-  for (const u of [...theirs].sort((a, b) => a.y - b.y)) drawUnit(ctx, scene, u, rival);
+  for (const rival of sidesOf(view)) {
+    if (rival === mineSide) continue;
+    const theirs = view.sides[rival].army.map((u) => ({ ...u, angle: facingOf(rival, view) }));
+    for (const u of theirs) drawRing(ctx, u, rival);
+    for (const u of [...theirs].sort((a, b) => a.y - b.y)) drawUnit(ctx, scene, u, rival);
+  }
   ctx.restore();
+  if (!mineSide) return;
 
   const mine = view.sides[side].army.map((u) => ({
     ...u,
     ...(drag && drag.id === u.id ? { x: drag.x, y: drag.y } : null),
-    angle: facing(side),
+    angle: facingOf(side, view),
   }));
   const picked = mine.find((u) => u.id === selectedId);
   if (picked) {
@@ -285,17 +307,45 @@ function drawHud(ctx, scene) {
     ctx.strokeStyle = color;
     ctx.stroke();
   };
-  const rival = otherSide(side);
-  ctx.font = "bold 16px sans-serif";
-  ctx.textAlign = "right";
-  ctx.fillStyle = SIDE_COLOR[side];
-  ctx.fillText(scene.watching ? "AZUL" : "TÚ", mid - 24 - hud.toWin * 24, 30);
-  ctx.textAlign = "left";
-  ctx.fillStyle = SIDE_COLOR[rival];
-  ctx.fillText(scene.watching ? "ROJO" : "RIVAL", mid + 24 + hud.toWin * 24, 30);
-  for (let i = 0; i < hud.toWin; i++) {
-    pip(mid - 26 - i * 24, i < hud.mine, SIDE_COLOR[side]);
-    pip(mid + 26 + i * 24, i < hud.theirs, SIDE_COLOR[rival]);
+  if (ofSeveral(view)) {
+    // A line a player, side by side: its name and its pips.
+    const scores = duelScores(view, scene.watching ? null : side);
+    ctx.font = "bold 13px sans-serif";
+    ctx.textAlign = "left";
+    const PIP = 16;
+    const widths = scores.map((row) => ctx.measureText(row.name.toUpperCase()).width + 10 + hud.toWin * PIP);
+    const GAP = 20;
+    let x = mid - (widths.reduce((sum, w) => sum + w, 0) + GAP * (scores.length - 1)) / 2;
+    scores.forEach((row, n) => {
+      const color = SIDE_COLOR[row.side];
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillStyle = color;
+      ctx.fillText(row.name.toUpperCase(), x, 29);
+      const from = x + widths[n] - hud.toWin * PIP + PIP / 2;
+      for (let i = 0; i < hud.toWin; i++) {
+        ctx.beginPath();
+        ctx.arc(from + i * PIP, 24, 6, 0, Math.PI * 2);
+        ctx.fillStyle = i < row.wins ? color : "rgba(0, 0, 0, 0.45)";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      x += widths[n] + GAP;
+    });
+  } else {
+    const rival = otherSide(side);
+    ctx.font = "bold 16px sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillStyle = SIDE_COLOR[side];
+    ctx.fillText(scene.watching ? "AZUL" : "TÚ", mid - 24 - hud.toWin * 24, 30);
+    ctx.textAlign = "left";
+    ctx.fillStyle = SIDE_COLOR[rival];
+    ctx.fillText(scene.watching ? "ROJO" : "RIVAL", mid + 24 + hud.toWin * 24, 30);
+    for (let i = 0; i < hud.toWin; i++) {
+      pip(mid - 26 - i * 24, i < hud.mine, SIDE_COLOR[side]);
+      pip(mid + 26 + i * 24, i < hud.theirs, SIDE_COLOR[rival]);
+    }
   }
 
   ctx.textAlign = "center";
@@ -375,7 +425,7 @@ export function drawDuelGround(ctx, scene) {
   else drawPlainGround(ctx, arena);
 
   if (view.phase === "buy") {
-    drawZones(ctx, scene.side, scene.watching);
+    drawZones(ctx, view, scene.side, scene.watching);
     drawArmies(ctx, scene);
   } else {
     drawFight(ctx, scene);

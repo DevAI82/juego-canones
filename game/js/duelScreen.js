@@ -65,7 +65,7 @@ import { createDuelMusicStage } from "./duelMusicStage.js";
 import { drawSong } from "./duelSongs.js";
 import { createNetFight, createOnce, mirrored, seenFrom } from "./duelNet.js";
 import { drawQuiz, drawQuizShared, drawQuizStats, quizLaneAt, quizSharedLaneAt, quizStatTable, SHARED_KEYS } from "./duelQuizDraw.js";
-import { partySetup, partyOf, partyNames, partyOrder, humanFirst, humansFirst, cpusShop } from "./duelParty.js";
+import { partySetup, partyOf, partyNames, partyOrder, humanFirst, humansFirst, cpusShop, createPartyDuel } from "./duelParty.js";
 import { drawPartyHud, drawPartyTags } from "./duelPartyDraw.js";
 
 // Against the computer the player is always the left-hand side.
@@ -249,13 +249,16 @@ export function createDuelScreen({
   // up to four, each a person or the computer at a level; a person and the
   // computer at its middle level unless told).
   // shared: its two people play at this one keyboard.
+  // (players without music: the duel itself among them -- everybody against
+  // everybody, the computer at the level chosen; any arena, no league.)
   function start(arenaId, { musical = false, math = false, players = null, shared = false } = {}) {
     musical = musical || math;
+    const several = !musical && Array.isArray(players);
     remote = null;
     me = PLAYER;
     locals = null;
     profile = loadProfile(storage);
-    arena = Math.min(arenaOf(arenaId).id, profile.league);
+    arena = several ? arenaOf(arenaId).id : Math.min(arenaOf(arenaId).id, profile.league);
     grade = arena;
     const seed = Math.floor(Math.random() * 0x7fffffff);
     if (musical) {
@@ -267,6 +270,8 @@ export function createDuelScreen({
       state = createMusicalDuel({ arena, seed, song: drawn.song, players: setup.players, cpus: setup.cpus, quiz: math, apart: Boolean(locals) });
       if (music) music.load(state.musical.song);
       photoStage.preload(arena);
+    } else if (several) {
+      state = createPartyDuel({ arena, seed, players: humanFirst(players) });
     } else {
       state = createDuelState({ arena, seed, left: startOf(profile), right: gradeStart(grade, seed) });
     }
@@ -274,7 +279,7 @@ export function createDuelScreen({
     forget();
     picturesOf(arena);
     // The computer shops first, and waits.
-    if (musical) cpusShop(state);
+    if (musical || several) cpusShop(state);
     else playTurn(state, RIVAL, grade);
     return state;
   }
@@ -385,7 +390,7 @@ export function createDuelScreen({
       } else if (d.phase === "buy") {
         if (lastPhase === "over") forget(); // a rematch (on the home network)
         if (!remote) {
-          if (state.musical) cpusShop(state);
+          if (state.musical || state.cpus) cpusShop(state);
           else playTurn(state, RIVAL, grade);
         }
         if (d.round > 1) showToast(`Asalto ${d.round}`);
@@ -439,7 +444,8 @@ export function createDuelScreen({
     } catch {
       // (no sessionStorage: it is counted)
     }
-    if (!counted && !d.musical) {
+    // (Neither a musical duel nor one among chosen players counts for the profile.)
+    if (!counted && !d.musical && !d.cpus) {
       const outcome = recordDuel(mine, { arena: d.arena, won: d.winner === side, xp: d.sides[side].xp, rival });
       mine = outcome.profile;
       gained = outcome.gained;
@@ -476,9 +482,22 @@ export function createDuelScreen({
       }
     }
     if (d.musical) result.league = `Duelo ${math ? "matemático" : "musical"} de prueba: no cuenta para tu liga ni da experiencia`;
+    if (!d.musical && d.cpus) {
+      // The duel among chosen players: what each did, by name.
+      const order = partyOrder(d, side);
+      const names = partyNames(d, side);
+      const destroyed = (player) => Object.values(d.sides[player].destroyed).reduce((sum, n) => sum + n, 0);
+      result.head = ["", ...order.map((player) => names[player])];
+      result.rows = [
+        ["Asaltos ganados", ...order.map((player) => String(d.wins[player]))],
+        ["Unidades destruidas", ...order.map((player) => String(destroyed(player)))],
+      ];
+      if (order.length === 2 && d.winner !== side) result.news = [`Gana el duelo ${names[d.winner]}`];
+      result.league = "Todos contra todos: no cuenta para tu liga ni da experiencia";
+    }
     showDuelResult(resultEl, result, {
       onRematch: () =>
-        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical ? partyOf(d) : null, shared: Boolean(!remote && locals) }),
+        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical || d.cpus ? partyOf(d) : null, shared: Boolean(!remote && locals) }),
       onExit,
     });
   }

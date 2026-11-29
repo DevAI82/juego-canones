@@ -751,3 +751,50 @@ test("the next round's shopping is the computer's too, and a rematch is of the s
   assert.equal(again.sides.third.ready, true);
   assert.equal(view("B").net.you, "right");
 });
+
+// (The user's, 2026-11-29: the duel itself for up to four as well, each a
+// person on their own device or the CPU at a level.)
+test("the duel itself among several on the home network: ground of their own, the computer's sides shop, the fight waits for the people", async () => {
+  const s = setup();
+  const { host, view, run } = s;
+  const players = [{ kind: "human" }, { kind: "cpu", level: "hard" }, { kind: "human" }];
+  assert.deepEqual(await host.act("A", { type: "newDuel", arena: 4, players }), { ok: true });
+  let v = view("A");
+  assert.equal(v.net.kind, "duel");
+  assert.equal(v.net.you, "left");
+  assert.deepEqual(Object.keys(v.net.sides), ["left", "third"], "the seats are the people's");
+  assert.equal(v.net.waiting, true);
+  assert.equal(v.state.musical, undefined);
+  assert.equal(v.state.arena, 4);
+  assert.deepEqual(v.state.order, ["left", "right", "third"]);
+  assert.deepEqual(v.state.cpus, { right: "hard" });
+  assert.deepEqual(Object.keys(v.state.zones), ["left", "right", "third"]);
+  assert.equal(v.state.sides.right.ready, true, "the computer has shopped");
+  assert.equal(v.state.sides.right.army.length, 0, "and nobody sees what it bought until the fight");
+  assert.deepEqual(await host.act("B", { type: "join", side: "third" }), { ok: true });
+  assert.equal(view("A").net.waiting, false);
+  // Each on their own ground.
+  const bought = await host.act("B", { type: "duelBuy", unitType: "tank" });
+  assert.equal(bought.ok, true);
+  const mine = view("B").state.zones.third;
+  const theirs = view("B").state.zones.left;
+  assert.ok(bought.unit.x > mine.x0 && bought.unit.x < mine.x1 && bought.unit.y > mine.y0 && bought.unit.y < mine.y1);
+  assert.deepEqual(await host.act("B", { type: "duelMove", id: bought.unit.id, x: (theirs.x0 + theirs.x1) / 2, y: (theirs.y0 + theirs.y1) / 2 }), { ok: false, reason: "zone" });
+  assert.equal((await host.act("A", { type: "duelBuy", unitType: "tank" })).ok, true);
+  assert.deepEqual(await host.act("A", { type: "duelReady" }), { ok: true });
+  assert.equal(view("A").state.phase, "buy");
+  assert.deepEqual(await host.act("B", { type: "duelReady" }), { ok: true });
+  run(0.2);
+  v = view("A");
+  assert.equal(v.state.phase, "combat");
+  assert.equal(new Set(v.state.units.map((u) => u.side)).size, 3);
+  // The round over, the computer shops again by itself.
+  for (let guard = 0; view("A").state.phase !== "buy" || view("A").state.round < 2; guard++) {
+    assert.ok(guard < 4000, "the second round never came");
+    view("B");
+    run(0.1);
+  }
+  run(0.2);
+  assert.equal(view("A").state.sides.right.ready, true);
+  assert.equal(view("A").state.round, 2);
+});

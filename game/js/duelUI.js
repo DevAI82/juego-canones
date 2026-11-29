@@ -102,7 +102,11 @@ export function duelHud(view, side) {
   const mine = view.sides[side];
   const timed = view.phase === "combat" || (view.phase === "buy" && view.clock !== null);
   return {
-    head: `${view.musical ? (view.musical.quiz ? "Duelo matemático" : "Duelo musical") : "Duelo"} · Liga ${arenaOf(view.arena).league} · Asalto ${view.round}`,
+    // (Of several, the score takes the top's middle: a shorter line.)
+    head:
+      !view.musical && (view.cpus || sidesOf(view).length > 2)
+        ? `${arenaOf(view.arena).league} · Asalto ${view.round}`
+        : `${view.musical ? (view.musical.quiz ? "Duelo matemático" : "Duelo musical") : "Duelo"} · Liga ${arenaOf(view.arena).league} · Asalto ${view.round}`,
     money: `$${Math.floor(mine.money)}`,
     army: `Unidades ${mine.army.length}/${UNIT_CAP}`,
     clock: timed ? clock(view.clock) : null,

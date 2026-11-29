@@ -101,17 +101,21 @@
             </div>
             <button class="menu-back">Volver</button>
           </div>
-          <!-- On the home server's page: a duel against whom. -->
+          <!-- A duel: how. (The other player's choice, on the home server's page only.) -->
           <div class="menu-screen hidden" data-screen="duel-rival">
-            <div class="menu-subtitle">¿Contra quién?</div>
+            <div class="menu-subtitle">¿Cómo quieres jugar?</div>
             <div class="menu-choices">
+              <button class="menu-choice" data-duel-rival="party">
+                <span class="menu-choice-name">Todos contra todos</span>
+                <span class="menu-choice-desc">De 2 a 4 jugadores: personas, o la CPU con el nivel que elijas</span>
+              </button>
               <button class="menu-choice" data-duel-rival="player">
                 <span class="menu-choice-name">Otro jugador</span>
                 <span class="menu-choice-desc">Cada uno en su aparato, en la wifi de casa</span>
               </button>
               <button class="menu-choice" data-duel-rival="computer">
-                <span class="menu-choice-name">La máquina</span>
-                <span class="menu-choice-desc">Tu perfil, tu liga y tus puntos de habilidad</span>
+                <span class="menu-choice-name">Liga</span>
+                <span class="menu-choice-desc">Contra la máquina: tu perfil, tu liga y tus puntos de habilidad</span>
               </button>
             </div>
             <button class="menu-back">Volver</button>
@@ -126,6 +130,15 @@
               <button class="party-btn" data-party-count="4">4</button>
             </div>
             <div class="party-slots"></div>
+            <div class="party-arena hidden">
+              <span class="party-label">Arena</span>
+              <button class="party-btn" data-party-arena="0">Al azar</button>
+              <button class="party-btn" data-party-arena="1">Arena</button>
+              <button class="party-btn" data-party-arena="2">Hierro</button>
+              <button class="party-btn" data-party-arena="3">Bronce</button>
+              <button class="party-btn" data-party-arena="4">Plata</button>
+              <button class="party-btn" data-party-arena="5">Oro</button>
+            </div>
             <div class="party-where hidden">
               <span class="party-label">¿Dónde?</span>
               <button class="party-btn" data-party-where="apart">Cada uno en su aparato</button>

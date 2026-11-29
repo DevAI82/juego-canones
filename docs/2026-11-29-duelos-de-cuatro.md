@@ -54,3 +54,40 @@ Comprobado: 624 pruebas automáticas; en el navegador de pruebas, una partida de
 Asaltos simulados solo con CPU (30 por caso): en el Duelo Matemático, con 3 o 4 jugadores duran de 2 min 50 s a 3 min de media (muchos llegan al tiempo) y el primer eliminado cae hacia 1 min 20 s – 1 min 50 s; en una mezcla fácil+medio+difícil+difícil ganan los difíciles 27 de 30. En el musical duran de 45 s a 1 min 50 s, como ya pasaba con dos.
 
 Sin comprobar: móviles de verdad con 3–4 jugadores, el sonido, y sobre todo **el equilibrio con personas** (si el eliminado espera demasiado, si los niveles de CPU son los adecuados para un niño de 8 años).
+
+## 6. El Duelo de siempre, también para cuatro (2026-11-29, tarde)
+
+> «En el modo duelo quiero que también se puedan elegir hasta 4 jugadores, todos contra todos, igual que en duelo matemático y musical... que se pueda elegir el nivel de la cpu.»
+
+Hecho y probado en el navegador de pruebas; sin publicar. No hice preguntas: las tres respuestas de arriba valen aquí (todos contra todos, último en pie, cada persona en su aparato).
+
+### Cómo quedó
+
+- **Menú**: «Duelo» pregunta ahora «¿Cómo quieres jugar?»: **Todos contra todos** (lo nuevo) o **Liga** (el duelo contra la máquina de tu liga, con tu perfil, igual que estaba). En casa sigue además «Otro jugador».
+- **Todos contra todos** abre el mismo «¿Quién juega?» de los otros duelos: 2, 3 o 4 jugadores, Humano o CPU, nivel de cada CPU, y además la **arena** (las cinco, o al azar).
+- **El campo**: con 3 o 4 cada ejército tiene **su propia zona**, con su color (azul, rojo, verde, dorado) y su nombre: cuatro en las esquinas de un cuadrado, tres en las de un triángulo. Se compra y se coloca como siempre, dentro de la zona de uno. Con 2 son las dos mitades de siempre.
+- **La pelea** es la del duelo: cada unidad va a por el enemigo más cercano, sea de quien sea; gana el asalto el último ejército en pie (o el que más conserva al minuto); el duelo, el primero con tres.
+- **Marcador y resultado** con una línea por jugador, por su nombre.
+- **Varias personas**: cada una en su aparato, en el servidor de casa (la compra tiene reloj, como entre dos). **No hay dos en el mismo teclado** en este modo.
+
+### Decisiones mías
+
+| Decisión | Por qué | Si no es lo que se quería |
+|---|---|---|
+| La Liga se queda como está, aparte; «Todos contra todos» **no cuenta para la liga ni da experiencia**, y nadie usa sus puntos de habilidad. | Eligiendo el nivel de la CPU la liga se ganaría contra la fácil; y entre personas los puntos de cada perfil serían ventaja. | Decidir qué cuenta y cuándo. |
+| El nivel de la CPU es cabeza **y dotación**: fácil compra sin mirar al rival y empieza con $80; media compra contra lo que ve, forma, $100 (como una persona); difícil hace todo eso mejor, $130 y 3 niveles de mejora gratis (`DUEL_LEVELS`). | Con el mismo dinero la difícil ganaba a la fácil 29 de 60: en este modo el ejército lo es todo. Con la dotación: en un triple fácil-media-difícil gana la difícil ~75 %, la media ~24 %, la fácil ~1 %. | Tres números por nivel. Contra personas nadie las ha probado: puede que la fácil sea demasiado fácil. |
+| Zonas de 300×240 a 170 px unas de otras. | Caben 12 tanques en cualquier arena; nadie empieza a tiro salvo los lanzacohetes. | Dos números. |
+| Con dos rivales igual de cerca: de cuatro, cada uno va primero a por el vecino de arriba o abajo (dos parejas); de tres, a por el siguiente en rueda, un sentido en un asalto y el otro en el siguiente. | Ejércitos iguales colocados en espejo tenían a todos los rivales «a la misma distancia», y al elegir siempre el primero de la lista dos ejércitos atacaban a uno y ninguno a otro: de 300 duelos entre cuatro iguales las esquinas ganaban 34, 70, 83 y 113. | — |
+| La CPU forma mirando al centro, y su formación ya no depende de dónde aparecen las unidades al comprarlas. | Daba formaciones distintas en cada esquina (hasta 99 px) y las de abajo ganaban 186 de 300. | — |
+| Una unidad alcanzada por dos ejércitos a la vez paga a cada uno su parte. | Cobraba todo el primero de la lista. | — |
+| Sin dos personas en un teclado. | La compra del duelo es secreta y aquí además se coloca: en una sola pantalla el segundo vería al primero. | Se puede hacer por turnos, como en el Matemático, si se acepta eso. |
+
+### Comprobado y sin comprobar
+
+Comprobado: 638 pruebas; en el navegador, un duelo de 1 persona + 3 CPU entero (comprar, arrastrar dentro de la zona, que no deje fuera, cuatro asaltos, resultado, revancha), uno de tres, la Liga como estaba, y en el servidor de pruebas crear uno de 2 personas + 1 CPU (aviso de espera con la dirección).
+
+Simulado (`node tools/duel/free_duels.mjs game`): los niveles quedan bien ordenados; entre cuatro CPU iguales las esquinas ganan parecido (71, 69, 86, 74 de 300 con media; 109, 122, 97, 72 de 400 con fácil).
+
+**Límite conocido**: entre **tres** CPU iguales una posición llega a ganar el 40–45 % en vez del 33 % (163, 100 y 137 de 400 con fácil). El triángulo no cabe simétrico en una arena rectangular; lo reduje pero no lo quité. Con personas pesa menos que lo que cada uno compra y coloca.
+
+Sin comprobar: tres o cuatro personas de verdad en sus aparatos, móviles (las zonas de esquina son más pequeñas para el dedo), y el equilibrio de los niveles contra personas.

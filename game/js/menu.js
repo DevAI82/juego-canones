@@ -69,6 +69,10 @@ export function createMenu(root, handlers) {
   let duelVersus = false; // a duel against another player at home, not the computer
   let duelMusical = false; // the duel being chosen is a musical one
   let duelMath = false; // ... and a Duelo Matemático: questions for keys (duelQuiz.js)
+  // The duel itself among chosen players, everybody against everybody (the
+  // user's, 2026-11-29), and its arena (0: any).
+  let duelFree = false;
+  let partyArena = 0;
   // Who plays it (duelParty.js): how many, and each a person or the
   // computer at a level. What was last chosen stays for the next duel.
   let partyCount = 2;
@@ -113,6 +117,11 @@ export function createMenu(root, handlers) {
     else if (name === "levels") renderLevels();
     else if (name === "duel") renderDuel();
     else if (name === "duel-party") renderParty();
+    else if (name === "duel-rival") {
+      // (Another player, each on their own device: at home only.)
+      const other = root.querySelector('[data-duel-rival="player"]');
+      if (other) other.classList.toggle("hidden", !handlers.networked);
+    }
   }
 
   // "Volver", or Esc: answers a question still open with "No", else goes
@@ -252,7 +261,10 @@ export function createMenu(root, handlers) {
   // started from this page with them is duelParty.js's to say.
   function renderParty() {
     const box = root.querySelector('[data-screen="duel-party"]');
-    box.querySelector(".menu-subtitle").textContent = `${duelMath ? "Duelo matemático" : "Duelo musical"}: ¿quién juega?`;
+    box.querySelector(".menu-subtitle").textContent = `${duelFree ? "Duelo" : duelMath ? "Duelo matemático" : "Duelo musical"}: ¿quién juega?`;
+    const arenas = box.querySelector(".party-arena");
+    arenas.classList.toggle("hidden", !duelFree);
+    for (const btn of arenas.querySelectorAll("[data-party-arena]")) btn.classList.toggle("active", Number(btn.dataset.partyArena) === partyArena);
     for (const btn of box.querySelectorAll("[data-party-count]")) btn.classList.toggle("active", Number(btn.dataset.partyCount) === partyCount);
     const list = box.querySelector(".party-slots");
     list.textContent = "";
@@ -294,7 +306,9 @@ export function createMenu(root, handlers) {
     const kind = target.closest("[data-party-kind]");
     const level = target.closest("[data-party-level]");
     const where = target.closest("[data-party-where]");
-    if (where) sameKeyboard = where.dataset.partyWhere === "same";
+    const arena = target.closest("[data-party-arena]");
+    if (arena) partyArena = Number(arena.dataset.partyArena);
+    else if (where) sameKeyboard = where.dataset.partyWhere === "same";
     else if (count) partyCount = Number(count.dataset.partyCount);
     else if (kind) {
       const slot = partySlots[Number(kind.dataset.slot)];
@@ -315,12 +329,15 @@ export function createMenu(root, handlers) {
     const players = party();
     const plan = planOfParty();
     if (!plan.how) return;
+    // (The duel itself: in the arena chosen, or any of the five.)
+    const arena = duelFree ? partyArena || 1 + Math.floor(Math.random() * 5) : 1;
+    const what = duelFree ? { players } : { musical: true, math: duelMath, players };
     if (plan.how === "net") {
       if (!(await confirm("Esto empezará una partida nueva para todos los jugadores. ¿Seguir?"))) return;
-      return handlers.onNewGame(1, { mode: "duelNet", musical: true, math: duelMath, players });
+      return handlers.onNewGame(arena, { mode: "duelNet", ...what });
     }
     if (handlers.hasGame() && !(await confirm("Dejarás la partida en curso. ¿Empezar el duelo?"))) return;
-    handlers.onNewGame(1, { mode: "duel", musical: true, math: duelMath, players, shared: plan.how === "shared" });
+    handlers.onNewGame(arena, { mode: "duel", ...what, shared: plan.how === "shared" });
   }
 
   function renderLevels() {
@@ -443,20 +460,26 @@ export function createMenu(root, handlers) {
       if (chosenMode === "duelMusic" || chosenMode === "duelMath") {
         duelVersus = false;
         duelMusical = true;
+        duelFree = false;
         duelMath = chosenMode === "duelMath";
         return show("duel-party");
       }
       if (chosenMode === "duel") {
         // At home, first against whom; solo, it is against the computer.
+        // (How: the league against the computer, everybody against
+        // everybody among up to four, or -- at home -- another player.)
         duelVersus = false;
         duelMusical = false;
         duelMath = false;
-        return show(handlers.networked ? "duel-rival" : "duel");
+        duelFree = false;
+        return show("duel-rival");
       }
       return show("levels");
     }
     const duelRivalBtn = target.closest("[data-duel-rival]");
     if (duelRivalBtn) {
+      duelFree = duelRivalBtn.dataset.duelRival === "party";
+      if (duelFree) return show("duel-party");
       duelVersus = duelRivalBtn.dataset.duelRival === "player";
       return show("duel");
     }

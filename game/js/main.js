@@ -855,8 +855,9 @@ const ENEMY_DRAW_SIZES = {
 // turns smoothly; a figure's stays upright. Returns false, drawing
 // nothing, for a unit without sheets (or while they load).
 // A duel's two armies are the same units (duelDraw.js): each side's are
-// drawn painted in its colour (unit.paint: "blue" or "red").
-const SIDE_WASH = { blue: "rgb(40, 110, 255)", red: "rgb(255, 45, 30)" };
+// drawn painted in its colour (unit.paint: "blue" or "red"; of three or
+// four armies, "green" and "gold" too).
+const SIDE_WASH = { blue: "rgb(40, 110, 255)", red: "rgb(255, 45, 30)", green: "rgb(30, 200, 70)", gold: "rgb(255, 190, 20)" };
 const SIDE_WASH_STRENGTH = 0.55; // 1 would be the pure colour, 0 the model as rendered
 const washCanvas = document.createElement("canvas");
 const washCtx = washCanvas.getContext("2d");

@@ -760,9 +760,11 @@
 /* ==========================================================================
    WHO PLAYS A MUSICAL DUEL OR A DUELO MATEMATICO (menu.js's renderParty)
    ========================================================================== */
-.party-where.hidden { display: none; }
+.party-where.hidden,
+.party-arena.hidden { display: none; }
 .party-count,
 .party-where,
+.party-arena,
 .party-slot {
   display: flex;
   align-items: center;
