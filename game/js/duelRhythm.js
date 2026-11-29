@@ -14,14 +14,20 @@
 // the track, four answers under it; the right one is a hit, a wrong one or
 // none in time a mistake -- harder as its player's streak goes on.
 //
+// Either may be played by up to four, all against all (the user's,
+// 2026-11-29; a duel.js state with an `order`): a mistake brings the
+// others' volley on whoever made it -- one volley, shared among them --,
+// a Duelo Matemático's streak fires at the rival who is doing worst, and
+// a player whose army falls is out of the round while the others fight
+// on. The computer plays any of the sides, at one of three levels.
+//
 // Like duel.js this is the game without a screen: the duel's own state
 // with a `musical` part, actions on it, and a step that moves it on. The
 // armies stand where they were placed; everything else of a duel (the
 // shop, the rounds, what a hit pays) is duel.js's.
 import { ARENA } from "./duelArenas.js";
 import {
-  SIDES,
-  otherSide,
+  sidesOf,
   STEP,
   DUEL_UNITS,
   SPLASH_SHARE,
@@ -97,6 +103,17 @@ export const QUIZ_SPEED_LEAST = 3;
 // s a round's result stays on screen: longer than a duel's, for there are
 // the round's statistics to read.
 export const QUIZ_ROUND_END = 9;
+// The computer as a player, at the level its side was given (the user's,
+// 2026-11-29: "easy, medium, hard"): how often it hits a key or gets a
+// question right, and how much of a question's time it takes to answer
+// (from-to, as shares of it). First figures: nobody has played them yet.
+export const CPU_LEVELS = {
+  easy: { accuracy: 0.6, think: [0.45, 0.85] },
+  medium: { accuracy: 0.76, think: [0.3, 0.7] },
+  hard: { accuracy: 0.92, think: [0.15, 0.45] },
+};
+const THINK = [0.3, 0.7]; // a computer's side with no level: as the medium one
+
 // How often the computer hits a key, by its league's grade (the first one
 // first). First figures: nobody has played against them yet.
 export const BOT_ACCURACY = [0.72, 0.8, 0.86, 0.91, 0.95, 0.98];
@@ -135,35 +152,51 @@ export function streakPower(streak) {
 }
 
 const refuse = (reason) => ({ ok: false, reason });
-const both = (value) => ({ left: value(), right: value() });
+// One of these for each of a duel's sides.
+const each = (state, value) => Object.fromEntries(sidesOf(state).map((side) => [side, value()]));
+// Whether a side still has an army in the fight: one that hasn't is out
+// of the round.
+const stands = (state, side) => state.units.some((u) => u.alive && u.side === side);
 
 // A duel (duel.js's createDuelState, with its options) that is fought to
 // music. `song`: which one (its arena's, unless told). `bots`: the sides
 // the computer plays in the fight -- { right: 0.8 } hits four keys of five.
 // `slack`: s a key may take to arrive (a duel between two devices; 0 when
 // its players are at this very keyboard). `quiz`: a Duelo Matemático --
-// questions (duelQuiz.js) instead of the song's keys.
-export function createMusicalDuel({ song, bots = {}, slack = 0, quiz = false, ...options } = {}) {
+// questions (duelQuiz.js) instead of the song's keys. `players`: how many
+// sides (duel.js; two unless told). `cpus`: the sides the computer plays
+// by level -- { right: "easy", third: "hard" } (CPU_LEVELS; one that isn't
+// a level is the middle one).
+export function createMusicalDuel({ song, bots = {}, cpus = {}, slack = 0, quiz = false, ...options } = {}) {
   const state = createDuelState(options);
   const played = {};
-  for (const side of SIDES) {
+  const levels = {};
+  const think = {};
+  for (const side of sidesOf(state)) {
     if (typeof bots[side] === "number") played[side] = Math.max(0, Math.min(1, bots[side]));
+    if (cpus[side] !== undefined && cpus[side] !== null) {
+      levels[side] = CPU_LEVELS[cpus[side]] ? cpus[side] : "medium";
+      played[side] = CPU_LEVELS[levels[side]].accuracy;
+      think[side] = [...CPU_LEVELS[levels[side]].think];
+    }
   }
   state.musical = {
     song: songOf(song ?? state.arena).id,
     bots: played,
+    cpus: levels, // the level of each side the computer plays by level
+    think, // ... and how long it takes over a question
     slack: Math.max(0, Number(slack) || 0),
     round: 0, // the round whose fight the rest is of
     time: 0, // s of music played in it
     // For each side, each key of the fight (duelSongs.js's fightChart): 0
     // still to come, 1 hit, 2 missed, 3 a long one being held. `from`: the
     // first one still to come. `held`: the ones being held.
-    marks: both(() => []),
-    from: both(() => 0),
-    held: both(() => []),
-    owed: both(() => false), // a mistake made since the last tick
-    reload: both(() => 0), // s until this side's army can fire again
-    tally: both(() => ({ hits: 0, misses: 0, streak: 0 })),
+    marks: each(state, () => []),
+    from: each(state, () => 0),
+    held: each(state, () => []),
+    owed: each(state, () => false), // a mistake made since the last tick
+    reload: each(state, () => 0), // s until this side's army can fire again
+    tally: each(state, () => ({ hits: 0, misses: 0, streak: 0 })),
     // For the screen: { side, kind, lane, age } -- kind: "hit", "held" (a
     // long key kept to its end), or a mistake: "miss" (let go by), "wrong"
     // (not the key asked for), "drop" (a long key let go too soon).
@@ -177,13 +210,13 @@ export function createMusicalDuel({ song, bots = {}, slack = 0, quiz = false, ..
     // shoots: a side's right answer on a streak, since the last tick: its
     // army fires. loaded: s until that army can fire so again.
     state.musical.quiz = { seed: state.rng };
-    state.musical.asks = both(() => []);
-    state.musical.shoots = both(() => 0); // (times a volley: 1, or more for a quick answer)
-    state.musical.loaded = both(() => 0);
+    state.musical.asks = each(state, () => []);
+    state.musical.shoots = each(state, () => 0); // (times a volley: 1, or more for a quick answer)
+    state.musical.loaded = each(state, () => 0);
     // What each side has done: this round (stats) and in the whole duel
     // (totals) -- see freshStats.
-    state.musical.stats = both(freshStats);
-    state.musical.totals = both(freshStats);
+    state.musical.stats = each(state, freshStats);
+    state.musical.totals = each(state, freshStats);
   }
   return state;
 }
@@ -232,12 +265,12 @@ function begin(state) {
   const asked = first < 0 ? chart.notes.length : first;
   m.round = state.round;
   m.time = start;
-  m.marks = both(() => chart.notes.map((_, i) => (i < asked ? HIT : WAITING)));
-  m.from = both(() => asked);
-  m.held = both(() => []);
-  m.owed = both(() => false);
-  m.reload = both(() => 0);
-  m.tally = both(() => ({ hits: 0, misses: 0, streak: 0 }));
+  m.marks = each(state, () => chart.notes.map((_, i) => (i < asked ? HIT : WAITING)));
+  m.from = each(state, () => asked);
+  m.held = each(state, () => []);
+  m.owed = each(state, () => false);
+  m.reload = each(state, () => 0);
+  m.tally = each(state, () => ({ hits: 0, misses: 0, streak: 0 }));
   m.events = [];
 }
 
@@ -268,18 +301,18 @@ function beginQuiz(state) {
   const span = quizSpan(m.song, state.round);
   m.round = state.round;
   m.time = span.start;
-  m.marks = both(() => []);
-  m.from = both(() => 0);
-  m.held = both(() => []);
-  m.owed = both(() => false);
-  m.reload = both(() => 0);
-  m.tally = both(() => ({ hits: 0, misses: 0, streak: 0 }));
+  m.marks = each(state, () => []);
+  m.from = each(state, () => 0);
+  m.held = each(state, () => []);
+  m.owed = each(state, () => false);
+  m.reload = each(state, () => 0);
+  m.tally = each(state, () => ({ hits: 0, misses: 0, streak: 0 }));
   m.events = [];
-  m.asks = both(() => []);
-  m.shoots = both(() => 0);
-  m.loaded = both(() => 0);
-  m.stats = both(freshStats);
-  for (const side of SIDES) ask(state, side, span.start + QUIZ_FIRST);
+  m.asks = each(state, () => []);
+  m.shoots = each(state, () => 0);
+  m.loaded = each(state, () => 0);
+  m.stats = each(state, freshStats);
+  for (const side of sidesOf(state)) ask(state, side, span.start + QUIZ_FIRST);
 }
 
 // This side's next question, to start coming down at `open`: as hard as
@@ -293,7 +326,8 @@ function ask(state, side, open) {
   const accuracy = m.bots[side];
   if (accuracy !== undefined) {
     next.right = duelRandom(state) < accuracy;
-    next.answer = open + (0.3 + 0.4 * duelRandom(state)) * quizTime(level);
+    const [from, to] = m.think[side] || THINK;
+    next.answer = open + (from + (to - from) * duelRandom(state)) * quizTime(level);
   }
   m.asks[side].push(next);
   m.marks[side].push(WAITING);
@@ -360,12 +394,29 @@ function answerKey(state, side, lane, at) {
   return { ok: true, hit: right };
 }
 
+// The rival a streak's volley of this side's goes to (the user's,
+// 2026-11-29: "the hits are to be shared out by who is slowest or fails
+// most"): of the armies still standing, the one whose player has failed
+// most this round; level in that, the slowest -- who has had least of
+// their time to spare on their right answers, nobody slower than who has
+// got none right; level in that too, the first in the duel's order. null
+// with nobody to fire at.
+export function worstRival(state, side) {
+  const m = state.musical;
+  const order = sidesOf(state);
+  const pace = (rival) => (m.stats && m.stats[rival].right > 0 ? m.stats[rival].spare / m.stats[rival].right : 0);
+  const rivals = order.filter((rival) => rival !== side && stands(state, rival));
+  rivals.sort((a, b) => m.tally[b].misses - m.tally[a].misses || pace(a) - pace(b) || order.indexOf(a) - order.indexOf(b));
+  return rivals[0] || null;
+}
+
 // A tick's questions: the computer answers its own when it has made up
 // its mind; a player's that has reached the line unanswered is a mistake
 // (once no answer can still be on its way). Returns when the round ends.
 function quizKeys(state) {
   const m = state.musical;
-  for (const side of SIDES) {
+  for (const side of sidesOf(state)) {
+    if (!stands(state, side)) continue; // (out of the round)
     const index = m.from[side];
     const asked = m.asks[side][index];
     if (!asked || m.marks[side][index] !== WAITING) continue;
@@ -388,13 +439,15 @@ function quizKeys(state) {
 // average share, 0 to 1 }.
 function closeQuizRound(state) {
   const m = state.musical;
+  const sides = sidesOf(state);
   const spare = {};
-  for (const side of SIDES) {
+  for (const side of sides) {
     const done = m.stats[side];
     spare[side] = done.right >= QUIZ_SPEED_LEAST ? done.spare / done.right : 0;
   }
-  const [a, b] = SIDES;
-  const side = Math.abs(spare[a] - spare[b]) < 1e-9 ? null : spare[a] > spare[b] ? a : b;
+  const best = Math.max(...sides.map((side) => spare[side]));
+  const first = sides.filter((side) => Math.abs(spare[side] - best) < 1e-9);
+  const side = best > 0 && first.length === 1 ? first[0] : null;
   if (side) state.sides[side].money += QUIZ_SPEED_PRIZE;
   state.lastRound.speed = { side, prize: QUIZ_SPEED_PRIZE, spare };
   if (state.phase === "roundEnd") state.clock = QUIZ_ROUND_END;
@@ -432,7 +485,8 @@ function momentOf(state, at) {
 // was pressed, in a duel between two devices (see KEY_AHEAD).
 export function pressKey(state, side, lane, at) {
   if (!fighting(state)) return refuse("phase");
-  if (!SIDES.includes(side)) return refuse("side");
+  if (!sidesOf(state).includes(side)) return refuse("side");
+  if (!stands(state, side)) return refuse("fallen");
   if (state.musical.quiz) return answerKey(state, side, lane, at);
   if (!LANES.includes(lane)) return refuse("lane");
   const m = state.musical;
@@ -463,7 +517,8 @@ export function pressKey(state, side, lane, at) {
 // mistake; null, the key was holding nothing. `at`: as pressKey's.
 export function releaseKey(state, side, lane, at) {
   if (!fighting(state)) return refuse("phase");
-  if (!SIDES.includes(side)) return refuse("side");
+  if (!sidesOf(state).includes(side)) return refuse("side");
+  if (!stands(state, side)) return refuse("fallen");
   if (state.musical.quiz) return { ok: true, held: null }; // (an answer isn't held)
   if (!LANES.includes(lane)) return refuse("lane");
   const m = state.musical;
@@ -494,12 +549,12 @@ function inFront(a, b) {
 // This side's army fires: each unit it has left, one shot. Every shot goes
 // to the first enemy in front that the shots before it won't have
 // destroyed already. The hits are added to `hits`, to land with the
-// tick's others. `power`: times a unit's shot; `streaked`: and as many
-// times again as its player's streak says (STREAK_POWER) -- a Duelo
-// Matemático counts its streak in `power` itself.
-function volley(state, side, hits, power = VOLLEY_POWER, streaked = true) {
+// tick's others. `victim`: the side fired at. `power`: times a unit's
+// shot; `streaked`: and as many times again as its player's streak says
+// (STREAK_POWER) -- a Duelo Matemático counts its streak in `power` itself.
+function volley(state, side, victim, hits, power = VOLLEY_POWER, streaked = true) {
   const shooters = state.units.filter((u) => u.alive && u.side === side).sort((a, b) => a.slot - b.slot);
-  const targets = state.units.filter((u) => u.alive && u.side !== side).sort(inFront);
+  const targets = state.units.filter((u) => u.alive && u.side === victim).sort(inFront);
   if (shooters.length === 0 || targets.length === 0) return;
   const left = new Map(targets.map((v) => [v, v.hp]));
   const take = (u, victim, amount) => {
@@ -534,7 +589,8 @@ function songKeys(state) {
   const m = state.musical;
   const chart = fightChart(m.song);
   const notes = chart.notes;
-  for (const side of SIDES) {
+  for (const side of sidesOf(state)) {
+    if (!stands(state, side)) continue; // (out of the round)
     m.held[side] = m.held[side].filter((i) => {
       if (m.time < notes[i].t + notes[i].hold - 1e-9) return true;
       m.marks[side][i] = HIT;
@@ -575,35 +631,49 @@ function tick(state) {
   // Duelo Matemático's questions.
   const end = m.quiz ? quizKeys(state) : songKeys(state);
 
-  // 2. A side that made a mistake takes the other army's volley, if that
-  // army is loaded; and in a Duelo Matemático an army whose player gave a
-  // right answer on a streak fires too, if it has loaded again since its
-  // last such volley. All volleys are worked out before any lands.
+  // 2. Who fires at whom. All volleys are worked out before any lands.
+  //   - A side that made a mistake takes the volley of every other army
+  //     still standing, each a share of one volley (between two, the
+  //     rival's whole) -- unless it has just taken one (`reload`).
+  //   - In a Duelo Matemático an army whose player gave a right answer on
+  //     a streak fires too, at the rival who is doing worst, if it has
+  //     loaded again since its last such volley (`loaded`).
+  const sides = sidesOf(state);
+  const up = sides.filter((side) => stands(state, side));
   const hits = [];
-  for (const side of SIDES) {
+  const punished = Object.fromEntries(sides.map((side) => [side, []])); // whom each army has fired at for a mistake
+  for (const side of sides) {
     m.reload[side] = Math.max(0, m.reload[side] - STEP);
     if (m.quiz) m.loaded[side] = Math.max(0, m.loaded[side] - STEP);
   }
-  for (const side of SIDES) {
-    const rival = otherSide(side);
-    const punishes = m.owed[rival] && m.reload[side] <= 1e-9;
-    const rewards = Boolean(m.quiz) && m.shoots[side] > 0 && m.loaded[side] <= 1e-9;
-    if ((punishes || rewards) && m.quiz) {
-      // A mistake's volley is what it is. A right answer's is heavier for
-      // the army's streak and for a quick answer -- so far, the two
-      // together. (The streak isn't counted in a mistake's too: the
-      // computer's own mistakes, at twice their size against somebody on
-      // a long streak, were most of what ended a round early.)
-      const bonus = Math.min(QUIZ_BONUS_MOST, streakPower(m.tally[side].streak) * m.shoots[side]);
-      volley(state, side, hits, VOLLEY_POWER * (punishes ? QUIZ_VOLLEY : QUIZ_STREAK_VOLLEY * bonus), false);
-      if (punishes) m.reload[side] = VOLLEY_RELOAD;
-      if (rewards) m.loaded[side] = QUIZ_STREAK_RELOAD;
-    } else if (punishes) {
-      volley(state, side, hits);
-      m.reload[side] = VOLLEY_RELOAD;
+  for (const victim of sides) {
+    if (m.owed[victim] && m.reload[victim] <= 1e-9 && up.includes(victim)) {
+      const shooters = up.filter((side) => side !== victim);
+      for (const side of shooters) {
+        // (A Duelo Matemático's mistake is what it is, whatever the
+        // shooter's streak: see QUIZ_BONUS_MOST.)
+        volley(state, side, victim, hits, (VOLLEY_POWER * (m.quiz ? QUIZ_VOLLEY : 1)) / shooters.length, !m.quiz);
+        punished[side].push(victim);
+      }
+      m.reload[victim] = VOLLEY_RELOAD;
     }
-    m.owed[rival] = false;
-    if (m.quiz) m.shoots[side] = 0;
+    m.owed[victim] = false;
+  }
+  if (m.quiz) {
+    for (const side of sides) {
+      const target = m.shoots[side] > 0 && m.loaded[side] <= 1e-9 && up.includes(side) ? worstRival(state, side) : null;
+      if (target) {
+        // A right answer's volley is heavier for the army's streak and
+        // for a quick answer -- so far, the two together. (An army that
+        // has just fired at that rival for its mistake doesn't fire again.)
+        if (!punished[side].includes(target)) {
+          const bonus = Math.min(QUIZ_BONUS_MOST, streakPower(m.tally[side].streak) * m.shoots[side]);
+          volley(state, side, target, hits, VOLLEY_POWER * QUIZ_STREAK_VOLLEY * bonus, false);
+        }
+        m.loaded[side] = QUIZ_STREAK_RELOAD;
+      }
+      m.shoots[side] = 0;
+    }
   }
   for (const landed of hits) landHit(state, landed);
 

@@ -32,6 +32,9 @@ import {
   LIGHT_VS_ARMOR,
   SPLASH_SHARE,
   upgradeCost as nextCost,
+  sidesOf,
+  ALL_SIDES,
+  settleFight,
 } from "./duel.js";
 import { UNIT_PRICES, UNIT_ORDER } from "./attack.js";
 import { canSaveGame, stepGame } from "./modes.js";
@@ -806,4 +809,110 @@ test("the game's own step moves a duel on, unless it is paused", () => {
   s.paused = false;
   stepGame(s, STEP);
   assert.ok(Math.abs(s.clock - (COMBAT_TIME - 4 * STEP)) < 1e-9);
+});
+
+// ------------------------------------------------------------ three and four sides
+// (The user's, 2026-11-29: the musical duel and the Duelo Matemático for up
+// to four players at once, all against all. Their fights are
+// duelRhythm.js's; the sides, their shopping and the rounds are here.)
+
+test("a duel of two sides is as it always was; one of three or four names its sides in order", () => {
+  assert.deepEqual(sidesOf(createDuelState({ seed: 1 })), ["left", "right"]);
+  assert.equal(createDuelState({ seed: 1 }).order, undefined);
+  assert.deepEqual(sidesOf(createDuelState({ seed: 1, players: 2 })), ["left", "right"]);
+  const three = createDuelState({ seed: 1, players: 3 });
+  assert.deepEqual(sidesOf(three), ["left", "right", "third"]);
+  const four = createDuelState({ seed: 1, players: 4, fourth: { money: 300 } });
+  assert.deepEqual(sidesOf(four), ALL_SIDES);
+  assert.deepEqual(four.wins, { left: 0, right: 0, third: 0, fourth: 0 });
+  assert.equal(four.sides.third.money, four.sides.left.money);
+  assert.equal(four.sides.fourth.money, 300);
+  assert.deepEqual(sidesOf(createDuelState({ players: 9 })), ALL_SIDES, "four at most");
+});
+
+test("each of four sides shops for itself, unseen by the others, and the fight waits for all of them", () => {
+  const s = createDuelState({ seed: 4, players: 4 });
+  for (const side of ALL_SIDES) {
+    const bought = buyUnit(s, side, "tank");
+    assert.ok(bought.ok, side);
+    assert.equal(s.sides[side].army.length, 1);
+  }
+  assert.ok(buyUnit(s, "third", "soldier").ok);
+  // Its place is in a zone (the third side shares the left one's ground, the fourth the right one's).
+  const [mine] = s.sides.third.army;
+  assert.ok(mine.x < ARENA.width / 2);
+  assert.ok(s.sides.fourth.army[0].x > ARENA.width / 2);
+  assert.ok(sellUnit(s, "third", s.sides.third.army[1].id).ok);
+  assert.ok(upgradeUnit(s, "fourth", "tank", "armor").ok);
+  // What a side is shown of the others while they shop: nothing bought yet.
+  const seen = duelView(s, "third");
+  assert.equal(seen.sides.third.army.length, 1);
+  for (const other of ["left", "right", "fourth"]) assert.deepEqual(seen.sides[other].army, [], other);
+  for (const side of ["left", "right", "third"]) setReady(s, side);
+  assert.equal(s.phase, "buy", "one still shopping");
+  setReady(s, "fourth");
+  assert.equal(s.phase, "combat");
+  assert.equal(s.units.length, 4);
+  assert.deepEqual([...new Set(s.units.map((u) => u.side))], ALL_SIDES);
+});
+
+test("a round of several sides goes to the last army standing, or to the one with most left when time is up", () => {
+  const ready = (players) => {
+    const s = createDuelState({ seed: 6, players });
+    for (const side of sidesOf(s)) {
+      buyUnit(s, side, "tank");
+      setReady(s, side);
+    }
+    return s;
+  };
+  const fall = (s, side) => {
+    for (const u of s.units) if (u.side === side) Object.assign(u, { hp: 0, alive: false });
+  };
+  // Two of four are down: the fight goes on.
+  const s = ready(4);
+  fall(s, "left");
+  fall(s, "third");
+  settleFight(s, false);
+  assert.equal(s.phase, "combat");
+  // Three down: the one left has won it.
+  fall(s, "right");
+  settleFight(s, false);
+  assert.equal(s.phase, "roundEnd");
+  assert.deepEqual({ winner: s.lastRound.winner, reason: s.lastRound.reason }, { winner: "fourth", reason: "wipe" });
+  assert.deepEqual(s.wins, { left: 0, right: 0, third: 0, fourth: 1 });
+  assert.deepEqual(s.lastRound.income, { left: ROUND_INCOME, right: ROUND_INCOME, third: ROUND_INCOME, fourth: ROUND_INCOME + WIN_BONUS });
+  // Time up with three standing: whoever has most of their army left.
+  const timed = ready(3);
+  timed.units.find((u) => u.side === "left").hp -= 50;
+  timed.units.find((u) => u.side === "right").hp -= 20;
+  settleFight(timed, true);
+  assert.deepEqual({ winner: timed.lastRound.winner, reason: timed.lastRound.reason }, { winner: "third", reason: "time" });
+  // Level in what is left: whoever did most damage; level in that too, a toss among them.
+  const level = ready(3);
+  level.sides.right.damage = 5;
+  settleFight(level, true);
+  assert.deepEqual({ winner: level.lastRound.winner, reason: level.lastRound.reason }, { winner: "right", reason: "damage" });
+  const tossed = ready(3);
+  settleFight(tossed, true);
+  assert.equal(tossed.lastRound.reason, "coin");
+  assert.ok(sidesOf(tossed).includes(tossed.lastRound.winner));
+  // The next round: everybody shops again.
+  for (let i = 0; i < 1000 && s.phase !== "buy"; i++) stepDuel(s, STEP);
+  assert.equal(s.round, 2);
+  assert.ok(sidesOf(s).every((side) => s.sides[side].ready === false));
+});
+
+test("a side that fields nothing is out of the round; with only one fielding, that one has won it", () => {
+  const s = createDuelState({ seed: 8, players: 3 });
+  buyUnit(s, "third", "soldier");
+  for (const side of sidesOf(s)) setReady(s, side);
+  assert.equal(s.phase, "roundEnd");
+  assert.deepEqual({ winner: s.lastRound.winner, reason: s.lastRound.reason }, { winner: "third", reason: "empty" });
+  // Two of three fielding: a fight between those two.
+  const two = createDuelState({ seed: 8, players: 3 });
+  buyUnit(two, "left", "soldier");
+  buyUnit(two, "third", "soldier");
+  for (const side of sidesOf(two)) setReady(two, side);
+  assert.equal(two.phase, "combat");
+  assert.deepEqual([...new Set(two.units.map((u) => u.side))], ["left", "third"]);
 });

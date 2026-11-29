@@ -13,6 +13,8 @@ import {
   SKILLS,
   UNIT_CAP,
   otherSide,
+  homeSide,
+  zoneOf,
   buyUnit,
   moveUnit,
   upgradeUnit,
@@ -133,9 +135,9 @@ const LINE_GAP = 8; // px between two units of a line
 // Where each unit of the army should stand: [{ unit, x, y }], front line
 // first.
 function formation(view, side) {
-  const z = ZONES[side];
-  const back = side === "left" ? -1 : 1; // the way from the front to the back
-  const front = side === "left" ? z.x1 : z.x0;
+  const z = zoneOf(side);
+  const back = homeSide(side) === "left" ? -1 : 1; // the way from the front to the back
+  const front = homeSide(side) === "left" ? z.x1 : z.x0;
   const middle = (z.y0 + z.y1) / 2;
   const spots = [];
   for (let line = 0; line < LINE_DEPTH.length; line++) {

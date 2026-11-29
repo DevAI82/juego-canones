@@ -15,6 +15,18 @@ import { ARENA, ZONES, arenaOf } from "./duelArenas.js";
 
 export const SIDES = ["left", "right"];
 export const otherSide = (side) => (side === "left" ? "right" : "left");
+// A duel of more than two (the musical duel and the Duelo Matemático, for
+// up to four players, all against all: duelRhythm.js) has these sides, in
+// this order; a state then names its own in `order`. A duel of two has no
+// `order`, and is as it always was.
+export const ALL_SIDES = ["left", "right", "third", "fourth"];
+export const sidesOf = (state) => state.order || SIDES;
+// The third side deploys on the left side's ground and the fourth on the
+// right one's (duelArenas.js has two zones): where a unit stands matters
+// within its own army only -- who is in front, who is beside whom.
+const HOME = { third: "left", fourth: "right" };
+export const homeSide = (side) => HOME[side] || side;
+export const zoneOf = (side) => ZONES[homeSide(side)];
 
 export const START_MONEY = 100;
 export const UNIT_CAP = 12; // units a side
@@ -123,7 +135,10 @@ function freshSide({ money = START_MONEY, free = {} } = {}) {
 
 // `timed`: the purchase has a clock (two players). `left` and `right`:
 // { money, free } for a side that doesn't start as everybody does.
-export function createDuelState({ arena = 1, seed = 1, timed = false, left, right } = {}) {
+// `players`: how many sides, two unless told (three or four: `third` and
+// `fourth` as `left` and `right`).
+export function createDuelState({ arena = 1, seed = 1, timed = false, players = 2, left, right, third, fourth } = {}) {
+  const count = Math.max(2, Math.min(ALL_SIDES.length, Math.floor(Number(players)) || 2));
   const state = {
     mode: "duel",
     arena: arenaOf(arena).id,
@@ -141,6 +156,14 @@ export function createDuelState({ arena = 1, seed = 1, timed = false, left, righ
     nextId: 1,
     acc: 0, // time not yet turned into ticks
   };
+  if (count > 2) {
+    const start = { third, fourth };
+    state.order = ALL_SIDES.slice(0, count);
+    for (const side of state.order.slice(2)) {
+      state.wins[side] = 0;
+      state.sides[side] = freshSide(start[side]);
+    }
+  }
   remember(state);
   return state;
 }
@@ -150,7 +173,7 @@ export function createDuelState({ arena = 1, seed = 1, timed = false, left, righ
 // before it spent anything (side.shown). What it buys and where it puts it
 // stays hidden until the fight.
 function remember(state) {
-  for (const side of SIDES) {
+  for (const side of sidesOf(state)) {
     const mine = state.sides[side];
     mine.shown = JSON.parse(JSON.stringify({ army: mine.army, money: mine.money, upgrades: mine.upgrades }));
   }
@@ -164,7 +187,7 @@ function remember(state) {
 export function duelView(state, side) {
   const view = JSON.parse(JSON.stringify(state));
   if (state.phase === "buy") {
-    for (const other of SIDES) {
+    for (const other of sidesOf(state)) {
       if (other === side) continue;
       const hidden = view.sides[other];
       hidden.army = hidden.shown.army;
@@ -200,7 +223,7 @@ export function upgradeCost(state, side, type, skill) {
 const PLACE_GAP = 2; // px kept between a placed unit and what is beside it
 
 function insideZone(side, x, y, radius) {
-  const z = ZONES[side];
+  const z = zoneOf(side);
   return x - radius >= z.x0 && x + radius <= z.x1 && y - radius >= z.y0 && y + radius <= z.y1;
 }
 
@@ -227,7 +250,7 @@ export function canPlace(state, side, x, y, radius, ignoreId = null) {
 // it where they want it.
 const GRID = 52;
 function freePlace(state, side, radius) {
-  const z = ZONES[side];
+  const z = zoneOf(side);
   const cx = (z.x0 + z.x1) / 2;
   const cy = (z.y0 + z.y1) / 2;
   const places = [];
@@ -319,7 +342,7 @@ export function upgradeUnit(state, side, type, skill) {
 export function setReady(state, side, ready = true) {
   if (state.phase !== "buy") return refuse("phase");
   state.sides[side].ready = Boolean(ready);
-  if (SIDES.every((s) => state.sides[s].ready)) startCombat(state);
+  if (sidesOf(state).every((s) => state.sides[s].ready)) startCombat(state);
   return { ok: true };
 }
 
@@ -343,8 +366,8 @@ function fightUnit(state, side, unit, index) {
     type: unit.type,
     x: unit.x,
     y: unit.y,
-    angle: side === "left" ? 0 : Math.PI, // where it faces; each side starts facing the other
-    aim: side === "left" ? 0 : Math.PI, // where its gun points
+    angle: homeSide(side) === "left" ? 0 : Math.PI, // where it faces; each side starts facing the other
+    aim: homeSide(side) === "left" ? 0 : Math.PI, // where its gun points
     hp: stats.maxHp,
     maxHp: stats.maxHp,
     speed: stats.speed,
@@ -373,22 +396,22 @@ function startCombat(state) {
   state.clock = COMBAT_TIME;
   state.units = [];
   state.shots = [];
-  for (const side of SIDES) {
+  const sides = sidesOf(state);
+  for (const side of sides) {
     const mine = state.sides[side];
     mine.earned = 0;
     mine.damage = 0;
     mine.army.forEach((unit, index) => state.units.push(fightUnit(state, side, unit, index)));
   }
-  // A side that fields nothing has lost the round already.
-  const fielded = (side) => state.sides[side].army.length > 0;
-  if (!fielded("left") || !fielded("right")) {
-    if (fielded("left")) endRound(state, "left", "empty");
-    else if (fielded("right")) endRound(state, "right", "empty");
-    else endRound(state, coin(state), "coin");
-  }
+  // A side that fields nothing has lost the round already: with one side
+  // fielding, or none, there is no fight.
+  const fielding = sides.filter((side) => state.sides[side].army.length > 0);
+  if (fielding.length === 1) endRound(state, fielding[0], "empty");
+  else if (fielding.length === 0) endRound(state, coin(state), "coin");
 }
 
-const coin = (state) => (duelRandom(state) < 0.5 ? "left" : "right");
+// A toss among these sides (all of the duel's, unless told).
+const coin = (state, among = sidesOf(state)) => among[Math.min(among.length - 1, Math.floor(duelRandom(state) * among.length))];
 
 // How near the segment a-b passes to the point p.
 function segmentDistance(p, a, b) {
@@ -638,30 +661,29 @@ function combatTick(state) {
 // (`timeUp`). (Exported for the musical duel, whose time is its song's.)
 export function settleFight(state, timeUp) {
   const units = state.units;
-  const left = units.some((u) => u.alive && u.side === "left");
-  const right = units.some((u) => u.alive && u.side === "right");
-  if (left && !right) endRound(state, "left", "wipe");
-  else if (right && !left) endRound(state, "right", "wipe");
-  else if (!left && !right) endRound(state, ...byDamage(state));
+  const sides = sidesOf(state);
+  const standing = sides.filter((side) => units.some((u) => u.alive && u.side === side));
+  if (standing.length === 1) endRound(state, standing[0], "wipe");
+  else if (standing.length === 0) endRound(state, ...byDamage(state, sides));
   else if (timeUp) {
     // Time: the side with more army left, each unit's health counted by
     // its price.
     const worth = (side) =>
       units.reduce((sum, u) => (u.alive && u.side === side ? sum + (u.hp / u.maxHp) * DUEL_UNITS[u.type].price : sum), 0);
-    const l = worth("left");
-    const r = worth("right");
-    if (Math.abs(l - r) > 1e-9) endRound(state, l > r ? "left" : "right", "time");
-    else endRound(state, ...byDamage(state));
+    const best = Math.max(...standing.map(worth));
+    const first = standing.filter((side) => Math.abs(worth(side) - best) <= 1e-9);
+    if (first.length === 1) endRound(state, first[0], "time");
+    else endRound(state, ...byDamage(state, first));
   }
 }
 
-// The winner of a round that is level otherwise, and why: whoever did more
-// damage in it, or a toss of the state's coin.
-function byDamage(state) {
-  const l = state.sides.left.damage;
-  const r = state.sides.right.damage;
-  if (Math.abs(l - r) > 1e-9) return [l > r ? "left" : "right", "damage"];
-  return [coin(state), "coin"];
+// The winner of a round that is level otherwise among these sides, and
+// why: whoever did more damage in it, or a toss of the state's coin.
+function byDamage(state, among) {
+  const best = Math.max(...among.map((side) => state.sides[side].damage));
+  const first = among.filter((side) => Math.abs(state.sides[side].damage - best) <= 1e-9);
+  if (first.length === 1) return [first[0], "damage"];
+  return [coin(state, first), "coin"];
 }
 
 // reason: "wipe" (the other army destroyed), "time" (more army left when
@@ -669,7 +691,7 @@ function byDamage(state) {
 // (level in everything) or "empty" (the other side fielded nothing).
 function endRound(state, winner, reason) {
   const income = {};
-  for (const side of SIDES) {
+  for (const side of sidesOf(state)) {
     income[side] = ROUND_INCOME + (side === winner ? WIN_BONUS : 0);
     state.sides[side].money += income[side];
   }
@@ -691,7 +713,7 @@ function nextRound(state) {
   state.clock = state.timed ? BUY_TIME : null;
   state.units = [];
   state.shots = [];
-  for (const side of SIDES) state.sides[side].ready = false;
+  for (const side of sidesOf(state)) state.sides[side].ready = false;
   remember(state);
 }
 
