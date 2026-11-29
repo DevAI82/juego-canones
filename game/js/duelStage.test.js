@@ -6,7 +6,8 @@ import { fightChart } from "./duelSongs.js";
 import { TRACKS } from "./duelTracks.js";
 import { HIT_WINDOW, createMusicalDuel, stepMusicalDuel, songClock } from "./duelRhythm.js";
 import { TRACK, scaleAtY } from "./duelRhythmDraw.js";
-import { STAGE, PHOTO_SLOTS, BUY_PHOTO_SLOTS, stagePlaces, stagePhotoPlaces, stagedView, armyHealth, danger } from "./duelStage.js";
+import { STAGE, PHOTO_SLOTS, BUY_PHOTO_SLOTS, SIDE_LOOK, stagePlaces, stagePhotoPlaces, stagedView, armyHealth, danger } from "./duelStage.js";
+import { ALL_SIDES, sidesOf } from "./duel.js";
 
 // (As the musical duel's other tests: on the song written as notes.)
 for (const id of Object.keys(TRACKS)) delete TRACKS[id];
@@ -155,4 +156,69 @@ test("photorealistic 2.5D stage places up to 12 units per side mirrored, clear o
   firstMiss(s);
   const after = stagePhotoPlaces(s.units);
   for (const u of s.units) assert.deepEqual(after.get(u.id), places.get(u.id));
+});
+
+// (The user's, 2026-11-29: up to four players. The player's army keeps the
+// left of the highway; the rivals share its right, one behind another.)
+function party(players, army = TWELVE) {
+  const start = { money: 5000 };
+  const s = createMusicalDuel({ arena: 1, seed: 7, players, left: start, right: start, third: start, fourth: start });
+  for (const side of sidesOf(s)) {
+    for (const type of army) assert.ok(buyUnit(s, side, type).ok, type);
+    setReady(s, side);
+  }
+  stepMusicalDuel(s, STEP);
+  return s;
+}
+
+test("three and four armies on the photo stage: one's own on the left as ever, the rivals in rows of their own on the right", () => {
+  const mid = ARENA.width / 2;
+  for (const players of [3, 4]) {
+    const s = party(players);
+    const places = stagePhotoPlaces(s.units, { order: s.order });
+    assert.equal(places.size, s.units.length);
+    // The left army stands where it stands in a duel of two.
+    const two = stagePhotoPlaces(s.units.filter((u) => u.side === "left" || u.side === "right"));
+    for (const u of s.units.filter((v) => v.side === "left")) assert.deepEqual(places.get(u.id), two.get(u.id));
+    const rivals = sidesOf(s).slice(1);
+    const span = {};
+    for (const side of rivals) {
+      const mine = s.units.filter((u) => u.side === side).map((u) => places.get(u.id));
+      for (const p of mine) {
+        const railHalf = 316 * scaleAtY(p.y);
+        assert.ok(p.x > mid + railHalf + 16 && p.x < ARENA.width - 40, `${side}: clear of the highway and of the edge (${p.x} at y ${p.y})`);
+        assert.ok(p.y >= 240 && p.y <= 600, `${side}: on the ground (${p.y})`);
+        assert.ok(p.scale >= 0.34 && p.scale <= 0.8, `${side}: ${p.scale}`);
+        assert.equal(p.side, side);
+      }
+      span[side] = [Math.min(...mine.map((p) => p.y)), Math.max(...mine.map((p) => p.y))];
+      // No two of an army in the same place.
+      const spots = new Set(mine.map((p) => `${Math.round(p.x)}:${Math.round(p.y)}`));
+      assert.equal(spots.size, mine.length, side);
+    }
+    // Each rival's rows are its own: the first rival nearest, the others behind it.
+    for (let i = 1; i < rivals.length; i++) {
+      assert.ok(span[rivals[i]][1] < span[rivals[i - 1]][0], `${rivals[i]} stands behind ${rivals[i - 1]}`);
+    }
+  }
+});
+
+test("a rival's place on the stage doesn't change when a unit falls, nor when another army is wiped out", () => {
+  const s = party(4, ["tank", "soldier", "buggy"]);
+  const before = stagePhotoPlaces(s.units, { order: s.order });
+  for (const u of s.units) if (u.side === "third") Object.assign(u, { hp: 0, alive: false });
+  s.units.find((u) => u.side === "right").alive = false;
+  const after = stagePhotoPlaces(s.units, { order: s.order });
+  for (const u of s.units) assert.deepEqual(after.get(u.id), before.get(u.id));
+  // A duel of two places its armies as it always did, told its order or not.
+  const two = party(2);
+  assert.deepEqual([...stagePhotoPlaces(two.units, { order: ["left", "right"] })], [...stagePhotoPlaces(two.units)]);
+});
+
+test("each side has its own colours on screen", () => {
+  assert.deepEqual(Object.keys(SIDE_LOOK), ALL_SIDES);
+  assert.equal(new Set(ALL_SIDES.map((side) => SIDE_LOOK[side].ring)).size, 4);
+  assert.equal(SIDE_LOOK.left.hue, 0);
+  assert.equal(SIDE_LOOK.right.hue, 0);
+  assert.ok(SIDE_LOOK.third.hue !== 0 && SIDE_LOOK.fourth.hue !== 0 && SIDE_LOOK.third.hue !== SIDE_LOOK.fourth.hue);
 });

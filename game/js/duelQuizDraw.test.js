@@ -6,7 +6,7 @@ import { TRACKS } from "./duelTracks.js";
 import { QUIZ_LANES, QUIZ_BREAK } from "./duelQuiz.js";
 import { createMusicalDuel, stepMusicalDuel, pressKey, songClock, questionOf } from "./duelRhythm.js";
 import { TRACK } from "./duelRhythmDraw.js";
-import { QUIZ_CARD, quizBox, quizLaneAt, quizCardAt, quizShown, quizStreakLine, quizStatRows } from "./duelQuizDraw.js";
+import { QUIZ_CARD, quizBox, quizLaneAt, quizCardAt, quizShown, quizStreakLine, quizStatRows, quizStatTable } from "./duelQuizDraw.js";
 import { QUIZ_STREAK_FROM } from "./duelRhythm.js";
 
 for (const id of Object.keys(TRACKS)) delete TRACKS[id];
@@ -138,4 +138,26 @@ test("the statistics, row by row, for the player and the rival: who did better i
   const flat = quizStatRows(blank, blank);
   assert.equal(flat.find((r) => r.label === "Tiempo medio").mine, "—");
   assert.ok(flat.every((r) => r.better === null));
+});
+
+test("the statistics of three or four players: a column each, the best of each row marked", () => {
+  const a = { asked: 10, right: 8, wrong: 1, late: 1, fast: 5, time: 36, spare: 5.2, best: 6, level: 3 };
+  const b = { asked: 14, right: 9, wrong: 5, late: 0, fast: 2, time: 27, spare: 3.1, best: 4, level: 2 };
+  const c = { asked: 6, right: 0, wrong: 2, late: 4, fast: 0, time: 0, spare: 0, best: 0, level: 0 };
+  const rows = quizStatTable([a, b, c]);
+  const row = (label) => rows.find((r) => r.label.startsWith(label));
+  assert.deepEqual(row("Aciertos"), { label: "Aciertos", values: ["8 de 10", "9 de 14", "0 de 6"], best: [1] });
+  assert.deepEqual(row("Fallos"), { label: "Fallos", values: ["2", "5", "6"], best: [0] });
+  assert.deepEqual(row("Tiempo medio"), { label: "Tiempo medio", values: ["4,5 s", "3,0 s", "—"], best: [1] });
+  assert.deepEqual(row("Mejor racha").best, [0]);
+  // Level with each other: both marked; all level: none.
+  assert.deepEqual(quizStatTable([a, a, b]).find((r) => r.label === "Aciertos").best, [2], "the one with nine");
+  assert.deepEqual(quizStatTable([a, a, c]).find((r) => r.label === "Mejor racha").best, [0, 1]);
+  assert.ok(quizStatTable([c, c, c]).every((r) => r.best.length === 0));
+  // Between two it says what the two-column one says.
+  const two = quizStatRows(a, b);
+  quizStatTable([a, b]).forEach((r, i) => {
+    assert.deepEqual([r.label, r.values[0], r.values[1]], [two[i].label, two[i].mine, two[i].theirs]);
+    assert.deepEqual(r.best, two[i].better === "mine" ? [0] : two[i].better === "theirs" ? [1] : []);
+  });
 });

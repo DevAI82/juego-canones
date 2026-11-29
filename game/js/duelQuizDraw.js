@@ -10,6 +10,8 @@ import { ARENA } from "./duelArenas.js";
 import { MARK, QUIZ_STREAK_FROM, QUIZ_FAST, songClock, questionOf } from "./duelRhythm.js";
 import { QUIZ_LANES, QUIZ_BREAK, QUIZ_LEVELS } from "./duelQuiz.js";
 import { TRACK, drawHighway, drawRhythmFeedback, shout } from "./duelRhythmDraw.js";
+import { SIDE_LOOK } from "./duelStage.js";
+import { partyNames, partyOrder } from "./duelParty.js";
 
 const MID = ARENA.width / 2;
 
@@ -259,17 +261,21 @@ export function drawQuiz(ctx, scene) {
 
 const tenths = (value) => value.toFixed(1).replace(".", ",");
 
-// What two players did (duelRhythm.js's stats, or totals), row by row:
-// [{ label, mine, theirs, better: "mine" | "theirs" | null }].
-export function quizStatRows(mine, theirs) {
+// What several players did (duelRhythm.js's stats, or totals: one of each
+// player, in the order they are shown), row by row: [{ label, values: one
+// of each, best: whose are the best -- their places in the list; none
+// when everybody is level }].
+export function quizStatTable(list) {
   const mean = (done) => (done.right > 0 ? done.time / done.right : null);
   const row = (label, of, text, lowerWins = false) => {
-    const a = of(mine);
-    const b = of(theirs);
-    let better = null;
-    if (a !== null && b !== null && Math.abs(a - b) > 1e-9) better = a > b !== lowerWins ? "mine" : "theirs";
-    else if ((a === null) !== (b === null)) better = a === null ? "theirs" : "mine";
-    return { label, mine: text(mine, a), theirs: text(theirs, b), better };
+    const scores = list.map(of);
+    const known = scores.filter((v) => v !== null);
+    const top = known.length ? (lowerWins ? Math.min(...known) : Math.max(...known)) : null;
+    const best = [];
+    scores.forEach((v, i) => {
+      if (v !== null && Math.abs(v - top) <= 1e-9) best.push(i);
+    });
+    return { label, values: list.map((done, i) => text(done, scores[i])), best: best.length === list.length ? [] : best };
   };
   return [
     row("Aciertos", (d) => d.right, (d) => `${d.right} de ${d.asked}`),
@@ -281,21 +287,35 @@ export function quizStatRows(mine, theirs) {
   ];
 }
 
-// A round's statistics, under its result: the player's and the rival's,
-// side by side, the better of each in green; and whose the prize for
-// quickness was. scene: { view, side }.
+// The same of two, the player's and the rival's: [{ label, mine, theirs,
+// better: "mine" | "theirs" | null }].
+export function quizStatRows(mine, theirs) {
+  return quizStatTable([mine, theirs]).map((row) => ({
+    label: row.label,
+    mine: row.values[0],
+    theirs: row.values[1],
+    better: row.best.length === 1 ? (row.best[0] === 0 ? "mine" : "theirs") : null,
+  }));
+}
+
+// A round's statistics, under its result: a column for each player, the
+// player's own first, the best of each row in green; and whose the prize
+// for quickness was. scene: { view, side }.
 export function drawQuizStats(ctx, scene) {
   const { view, side } = scene;
   const m = view.musical;
   if (!m || !m.stats) return;
-  const rival = side === "left" ? "right" : "left";
-  const rows = quizStatRows(m.stats[side], m.stats[rival]);
+  const order = partyOrder(view, side);
+  const names = partyNames(view, side);
+  const rows = quizStatTable(order.map((player) => m.stats[player]));
   const speed = view.lastRound ? view.lastRound.speed : null;
-  const w = 560;
+  const colW = order.length > 2 ? 112 : 120;
+  const w = 320 + order.length * colW;
   const rowH = 30;
   const h = 58 + rows.length * rowH + (speed ? 44 : 10);
   const x = MID - w / 2;
   const y = 432;
+  const colX = (i) => x + w - colW * (order.length - i) + colW / 2 - 10;
 
   ctx.save();
   ctx.fillStyle = "rgba(6, 10, 12, 0.86)";
@@ -310,29 +330,30 @@ export function drawQuizStats(ctx, scene) {
   ctx.fillStyle = "#ffe27a";
   ctx.fillText("ESTE ASALTO", x + 22, y + 28);
   ctx.textAlign = "center";
-  ctx.fillStyle = "#7dd3fc";
-  ctx.fillText("TÚ", x + w - 190, y + 28);
-  ctx.fillStyle = "#fca5a5";
-  ctx.fillText("RIVAL", x + w - 70, y + 28);
-  rows.forEach((row, i) => {
-    const ry = y + 58 + i * rowH;
+  ctx.font = order.length > 2 ? "900 13px sans-serif" : "900 16px sans-serif";
+  order.forEach((player, i) => {
+    ctx.fillStyle = (SIDE_LOOK[i === 0 && player === side ? "left" : player] || SIDE_LOOK.right).ring;
+    ctx.fillText(order.length > 2 ? names[player].toUpperCase() : player === side ? "TÚ" : "RIVAL", colX(i), y + 28);
+  });
+  rows.forEach((row, r) => {
+    const ry = y + 58 + r * rowH;
     ctx.font = "17px sans-serif";
     ctx.textAlign = "left";
     ctx.fillStyle = "#e2f1ff";
     ctx.fillText(row.label, x + 22, ry);
     ctx.textAlign = "center";
     ctx.font = "bold 18px sans-serif";
-    ctx.fillStyle = row.better === "mine" ? "#3dff7a" : "#ffffff";
-    ctx.fillText(row.mine, x + w - 190, ry);
-    ctx.fillStyle = row.better === "theirs" ? "#3dff7a" : "#ffffff";
-    ctx.fillText(row.theirs, x + w - 70, ry);
+    row.values.forEach((value, i) => {
+      ctx.fillStyle = row.best.includes(i) ? "#3dff7a" : "#ffffff";
+      ctx.fillText(value, colX(i), ry);
+    });
   });
   if (speed) {
     const text = !speed.side
       ? "⚡ Premio a la rapidez: sin dueño (hacen falta 3 aciertos)"
       : speed.side === side
         ? `⚡ ¡Premio a la rapidez para ti! +$${speed.prize}`
-        : `⚡ Premio a la rapidez para el rival: +$${speed.prize}`;
+        : `⚡ Premio a la rapidez para ${order.length > 2 ? names[speed.side] : "el rival"}: +$${speed.prize}`;
     ctx.font = "bold 18px sans-serif";
     ctx.textAlign = "center";
     ctx.fillStyle = speed.side === side ? "#5ff0ff" : "#cfe6ff";

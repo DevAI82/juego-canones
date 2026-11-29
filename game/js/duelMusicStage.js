@@ -9,7 +9,7 @@
 //
 // Zero WebGL dependencies — runs smoothly at 60 FPS on desktop and mobile.
 import { ARENA } from "./duelArenas.js";
-import { stagePhotoPlaces } from "./duelStage.js";
+import { stagePhotoPlaces, SIDE_LOOK } from "./duelStage.js";
 import { streakPower } from "./duelRhythm.js";
 
 const FLIGHT = 0.26; // must match duelRhythmDraw.js volley flight duration
@@ -193,7 +193,7 @@ export function createDuelMusicStage() {
     ctx.beginPath();
     ctx.roundRect(bx - 1, by - 1, bw + 2, bh + 2, 3);
     ctx.fill();
-    const fillCol = ratio <= 0.25 ? "#ff3b30" : side === "left" ? "#38bdf8" : "#f87171";
+    const fillCol = ratio <= 0.25 ? "#ff3b30" : (SIDE_LOOK[side] || SIDE_LOOK.right).bar;
     ctx.fillStyle = fillCol;
     ctx.beginPath();
     ctx.roundRect(bx, by, Math.max(0, bw * Math.max(0, Math.min(1, ratio))), bh, 2);
@@ -248,7 +248,8 @@ export function createDuelMusicStage() {
       ? (view.sides[side]?.army || []).map((u) => ({ ...u, side, alive: true, hp: 1, maxHp: 1 }))
       : view.units || [];
 
-    const places = stagePhotoPlaces(units, { buyPhase });
+    // (A duel of three or four: its rivals in rows of their own, duelStage.js.)
+    const places = stagePhotoPlaces(units, { buyPhase, order: view.order });
     // Sort back-to-front by ground Y so foreground vehicles overlap background naturally!
     const ordered = [...units].sort((a, b) => {
       const pa = places.get(a.id);
@@ -331,7 +332,7 @@ export function createDuelMusicStage() {
 
       // 2b. Glowing 3D perspective tactical ring (matching duel_musical_3d_base_v2!)
       if (alive) {
-        const ringCol = selected ? "#ffd75e" : overcharged ? "#ffd75e" : isLeft ? "#38e8ff" : "#ff453a";
+        const ringCol = selected ? "#ffd75e" : overcharged ? "#ffd75e" : (SIDE_LOOK[u.side] || SIDE_LOOK.right).ring;
         const pulse = selected ? 0.82 + 0.18 * Math.sin(clock * 8) : overcharged ? 0.78 + 0.22 * Math.sin(clock * 7) : 0.78;
         ctx.strokeStyle = ringCol;
         ctx.shadowColor = ringCol;
@@ -368,6 +369,10 @@ export function createDuelMusicStage() {
         // Subtle atmospheric depth softening on far back-row units
         ctx.filter = `brightness(${0.92 + p.scale * 0.12}) contrast(${0.94 + p.scale * 0.1})`;
       }
+
+      // (A third or fourth side's units: the red pictures, in its colour.)
+      const hue = alive ? (SIDE_LOOK[u.side] || SIDE_LOOK.right).hue : 0;
+      if (hue) ctx.filter = `${ctx.filter && ctx.filter !== "none" ? `${ctx.filter} ` : ""}hue-rotate(${hue}deg)`;
 
       if (img) {
         ctx.drawImage(img, left, top, w, h);

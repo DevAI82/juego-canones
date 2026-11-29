@@ -129,14 +129,64 @@ export const BUY_PHOTO_SLOTS = [
 // slots cleanly while preserving exact deterministic slot stability during combat.
 const HERO_WEIGHT = { tank: 0, rocket: 1, buggy: 2, motorcycle: 3, soldier: 4 };
 
+// How each side looks on screen: its ring's and its bar's colours, and how
+// far its units' pictures are turned round the colour wheel (there are
+// blue pictures, for the left side, and red ones: the third and fourth
+// sides' are the red ones, turned green and gold). The player's own army
+// is always shown as the left one.
+export const SIDE_LOOK = {
+  left: { ring: "#38e8ff", bar: "#38bdf8", hue: 0 },
+  right: { ring: "#ff453a", bar: "#f87171", hue: 0 },
+  third: { ring: "#4eff7a", bar: "#4ade80", hue: 115 },
+  fourth: { ring: "#ffd24c", bar: "#facc15", hue: 48 },
+};
+
+// Where several rivals stand (a duel of three or four: the player's army
+// keeps the left of the highway, the rivals share its right): each rival
+// has rows of its own, the first one nearest, the others behind it and
+// smaller. [from y, to y, scale], nearest first.
+const RIVAL_ROWS = {
+  2: [
+    [452, 562, 0.6],
+    [272, 392, 0.46],
+  ],
+  3: [
+    [486, 566, 0.54],
+    [374, 444, 0.46],
+    [268, 332, 0.38],
+  ],
+};
+const RIVAL_COLUMNS = 4; // of three rows each: twelve units
+// Half the highway's width at a height of the screen (duelRhythmDraw.js's
+// perspective: its rails are 316 px from the middle at the line; a test
+// holds this to its scaleAtY).
+const railHalf = (y) => 316 * Math.max(0.18, (1 + ((y - 122) / (636 - 122)) * 1.55) / 2.55);
+function rivalSlot(rows, index) {
+  const [y0, y1, scale] = rows;
+  // (Along a row first: a small army spreads out in front, it doesn't pile up by the highway.)
+  const column = index % RIVAL_COLUMNS;
+  const row = Math.floor(index / RIVAL_COLUMNS) % 3;
+  const y = y1 - (row * (y1 - y0)) / 2;
+  // From beside the highway out to the screen's edge, the first ones nearest the highway.
+  const near = ARENA.width / 2 + railHalf(y) + 22 + 44 * scale;
+  const far = ARENA.width - 46 - 30 * scale;
+  return { x: near + (column * (far - near)) / (RIVAL_COLUMNS - 1), y, scale };
+}
+
 // Each unit's photorealistic 2.5D stage placement:
 // Map of id -> { x, y, scale, side, slotIndex }.
 // Fallen units stay counted so survivors never shift when one falls.
-export function stagePhotoPlaces(units, { buyPhase = false } = {}) {
+// `order`: the duel's sides (duel.js's state.order), for one of three or
+// four -- the left one's army where it always is, the others' in rows on
+// the right.
+export function stagePhotoPlaces(units, { buyPhase = false, order = null } = {}) {
   const places = new Map();
   const table = buyPhase ? BUY_PHOTO_SLOTS : PHOTO_SLOTS;
   const mid = ARENA.width / 2;
-  for (const side of SIDES) {
+  const sides = order && order.length > 2 ? order : SIDES;
+  const rivals = sides.filter((side) => side !== "left");
+  const rows = RIVAL_ROWS[rivals.length] || null;
+  for (const side of sides) {
     const army = units
       .filter((u) => u.side === side)
       .sort((a, b) => {
@@ -147,6 +197,11 @@ export function stagePhotoPlaces(units, { buyPhase = false } = {}) {
         return Math.abs(a.x - mid) - Math.abs(b.x - mid) || a.y - b.y || a.id - b.id;
       });
     army.forEach((u, i) => {
+      if (rows && side !== "left") {
+        // (One of several rivals: in its own rows.)
+        places.set(u.id, { ...rivalSlot(rows[rivals.indexOf(side)], i), side, slotIndex: i });
+        return;
+      }
       const slot = table[i % table.length];
       const x = side === "left" ? slot.x : ARENA.width - slot.x;
       places.set(u.id, { x, y: slot.y, scale: slot.scale, side, slotIndex: i });

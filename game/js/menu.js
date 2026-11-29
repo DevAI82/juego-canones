@@ -17,6 +17,8 @@
 //   onJoin(side)         -- one against the other: take that free side
 //   onRecords(), onQuitToMain(), onResume(), onSettingsChange(settings)
 
+import { soundParty, partyPlan, LEVEL_NAMES } from "./duelParty.js";
+
 const SLOT_NAMES = { auto: "Autoguardado", 1: "Hueco 1", 2: "Hueco 2", 3: "Hueco 3" };
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -67,6 +69,11 @@ export function createMenu(root, handlers) {
   let duelVersus = false; // a duel against another player at home, not the computer
   let duelMusical = false; // the duel being chosen is a musical one
   let duelMath = false; // ... and a Duelo Matemático: questions for keys (duelQuiz.js)
+  // Who plays it (duelParty.js): how many, and each a person or the
+  // computer at a level. What was last chosen stays for the next duel.
+  let partyCount = 2;
+  const partySlots = [{ kind: "human" }, { kind: "cpu", level: "medium" }, { kind: "cpu", level: "medium" }, { kind: "cpu", level: "medium" }];
+  const party = () => soundParty(partySlots.slice(0, partyCount));
 
   function open(ctx, screen) {
     context = ctx;
@@ -101,6 +108,7 @@ export function createMenu(root, handlers) {
     else if (name === "mode") renderMode();
     else if (name === "levels") renderLevels();
     else if (name === "duel") renderDuel();
+    else if (name === "duel-party") renderParty();
   }
 
   // "Volver", or Esc: answers a question still open with "No", else goes
@@ -234,16 +242,74 @@ export function createMenu(root, handlers) {
     handlers.onNewGame(arena, { mode: "duel" });
   }
 
-  // The musical duel (duelRhythm.js), on trial: in the first league's
-  // arena, against the computer -- or, at home, against another player on
-  // their own device (duelVersus), which is the house's game as any other.
-  async function chooseMusicalDuel() {
-    if (duelVersus) {
+  // Who plays a musical duel or a Duelo Matemático (the user's,
+  // 2026-11-29): how many -- two to four --, and each one a person or the
+  // CPU, at one of three levels. The buttons are made here; what can be
+  // started from this page with them is duelParty.js's to say.
+  function renderParty() {
+    const box = root.querySelector('[data-screen="duel-party"]');
+    box.querySelector(".menu-subtitle").textContent = `${duelMath ? "Duelo matemático" : "Duelo musical"}: ¿quién juega?`;
+    for (const btn of box.querySelectorAll("[data-party-count]")) btn.classList.toggle("active", Number(btn.dataset.partyCount) === partyCount);
+    const list = box.querySelector(".party-slots");
+    list.textContent = "";
+    const button = (text, data, active) => {
+      const btn = document.createElement("button");
+      btn.className = `party-btn${active ? " active" : ""}`;
+      btn.textContent = text;
+      Object.assign(btn.dataset, data);
+      return btn;
+    };
+    party().forEach((slot, i) => {
+      const row = document.createElement("div");
+      row.className = "party-slot";
+      const label = document.createElement("span");
+      label.className = "party-label";
+      label.textContent = `Jugador ${i + 1}`;
+      row.append(label, button("Humano", { partyKind: "human", slot: i }, slot.kind === "human"), button("CPU", { partyKind: "cpu", slot: i }, slot.kind === "cpu"));
+      if (slot.kind === "cpu") {
+        const levels = document.createElement("span");
+        levels.className = "party-levels";
+        for (const level of Object.keys(LEVEL_NAMES)) levels.append(button(LEVEL_NAMES[level], { partyLevel: level, slot: i }, slot.level === level));
+        row.append(levels);
+      }
+      list.append(row);
+    });
+    const plan = partyPlan(party(), { networked: Boolean(handlers.networked) });
+    box.querySelector(".party-note").textContent = plan.note;
+    box.querySelector("[data-party-start]").disabled = !plan.how;
+  }
+
+  // A press on one of the party's buttons; true when it was one.
+  function partyPress(target) {
+    const count = target.closest("[data-party-count]");
+    const kind = target.closest("[data-party-kind]");
+    const level = target.closest("[data-party-level]");
+    if (count) partyCount = Number(count.dataset.partyCount);
+    else if (kind) {
+      const slot = partySlots[Number(kind.dataset.slot)];
+      slot.kind = kind.dataset.partyKind;
+      if (slot.kind === "cpu" && !slot.level) slot.level = "medium";
+    } else if (level) partySlots[Number(level.dataset.slot)].level = level.dataset.partyLevel;
+    else if (target.closest("[data-party-start]")) {
+      startParty();
+      return true;
+    } else return false;
+    renderParty();
+    return true;
+  }
+
+  // The duel of the players chosen: in this browser against the computer,
+  // or -- several people -- the house's game, as any other at home.
+  async function startParty() {
+    const players = party();
+    const plan = partyPlan(players, { networked: Boolean(handlers.networked) });
+    if (!plan.how) return;
+    if (plan.how === "net") {
       if (!(await confirm("Esto empezará una partida nueva para todos los jugadores. ¿Seguir?"))) return;
-      return handlers.onNewGame(1, { mode: "duelNet", musical: true, math: duelMath });
+      return handlers.onNewGame(1, { mode: "duelNet", musical: true, math: duelMath, players });
     }
     if (handlers.hasGame() && !(await confirm("Dejarás la partida en curso. ¿Empezar el duelo?"))) return;
-    handlers.onNewGame(1, { mode: "duel", musical: true, math: duelMath });
+    handlers.onNewGame(1, { mode: "duel", musical: true, math: duelMath, players });
   }
 
   function renderLevels() {
@@ -353,6 +419,7 @@ export function createMenu(root, handlers) {
     if (go) return show(go.dataset.go);
     const act = target.closest("[data-do]");
     if (act) return doAction(act.dataset.do);
+    if (partyPress(target)) return;
     const modeBtn = target.closest("[data-mode]");
     if (modeBtn) {
       chosenMode = modeBtn.dataset.mode;
@@ -366,7 +433,7 @@ export function createMenu(root, handlers) {
         duelVersus = false;
         duelMusical = true;
         duelMath = chosenMode === "duelMath";
-        return handlers.networked ? show("duel-rival") : chooseMusicalDuel();
+        return show("duel-party");
       }
       if (chosenMode === "duel") {
         // At home, first against whom; solo, it is against the computer.
@@ -380,7 +447,6 @@ export function createMenu(root, handlers) {
     const duelRivalBtn = target.closest("[data-duel-rival]");
     if (duelRivalBtn) {
       duelVersus = duelRivalBtn.dataset.duelRival === "player";
-      if (duelMusical) return chooseMusicalDuel(); // (it has no profile's screen yet)
       return show("duel");
     }
     const rtsSubmodeBtn = target.closest("[data-rts-submode]");

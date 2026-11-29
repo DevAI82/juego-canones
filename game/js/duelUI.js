@@ -6,16 +6,8 @@
 //
 // Everything is said from a `view` of the duel (duel.js's duelView): what
 // the player on `side` may know.
-import {
-  DUEL_ORDER,
-  DUEL_UNITS,
-  DUEL_UPGRADES,
-  SKILLS,
-  UNIT_CAP,
-  ROUNDS_TO_WIN,
-  otherSide,
-  upgradeCost,
-} from "./duel.js";
+import { DUEL_ORDER, DUEL_UNITS, DUEL_UPGRADES, SKILLS, UNIT_CAP, ROUNDS_TO_WIN, otherSide, upgradeCost, sidesOf } from "./duel.js";
+import { partyNames, partyOrder } from "./duelParty.js";
 import { DUEL_ARENAS, arenaOf } from "./duelArenas.js";
 import { LEAGUES, WINS_TO_PROMOTE, pointsFree, xpProgress } from "./duelProfile.js";
 import { UNIT_NAMES, SKILL_NAMES } from "./attackUI.js";
@@ -139,6 +131,15 @@ const ROUND_REASONS = {
   empty: ["El rival no presentó ejército", "No presentaste ejército"],
 };
 
+// Why a round of three or four was this player's.
+const PARTY_REASONS = {
+  wipe: "Tu ejército es el último en pie",
+  time: "Se acabó el tiempo: eres quien más ejército conserva",
+  damage: "Fuerzas igualadas: hiciste más daño que nadie",
+  coin: "Empate total: se decidió a suertes",
+  empty: "Nadie más presentó ejército",
+};
+
 // The banner of a finished round, for this side: who won it, why, and the
 // money it brought -- the round's income and what the fight itself earned.
 // null while there is nothing to announce.
@@ -146,10 +147,13 @@ export function roundBanner(view, side) {
   if ((view.phase !== "roundEnd" && view.phase !== "over") || !view.lastRound) return null;
   const { winner, reason, income } = view.lastRound;
   const won = winner === side;
+  // (Among three or four: whoever took it, by name.)
+  const several = sidesOf(view).length > 2;
+  const theirs = several ? `${partyNames(view, side)[winner]} se lleva el asalto` : null;
   return {
     won,
     title: won ? "¡ASALTO GANADO!" : "ASALTO PERDIDO",
-    detail: (ROUND_REASONS[reason] || ROUND_REASONS.wipe)[won ? 0 : 1],
+    detail: several ? (won ? PARTY_REASONS[reason] || PARTY_REASONS.wipe : theirs) : (ROUND_REASONS[reason] || ROUND_REASONS.wipe)[won ? 0 : 1],
     income: `+$${income[side]}`,
     earned: `+$${Math.floor(view.sides[side].earned)}`,
   };
@@ -174,10 +178,17 @@ export function duelResult(state, side, gained, profile, rival = "computer") {
   }
   if (gained.promoted) news.push(`¡Asciendes a la liga ${leagueName(profile.league)}!`);
   if (gained.champion) news.push(`¡Campeón de la liga ${leagueName(LEAGUES.length)}!`);
+  // (Among three or four: everybody's rounds, one's own first, and who won.)
+  const several = sidesOf(state).length > 2;
+  if (several && !won) news.push(`Gana el duelo ${partyNames(state, side)[state.winner]}`);
   return {
     won,
     title: won ? "¡VICTORIA!" : "DERROTA",
-    score: `${state.wins[side]} – ${state.wins[otherSide(side)]}`,
+    score: several
+      ? partyOrder(state, side)
+          .map((player) => state.wins[player])
+          .join(" – ")
+      : `${state.wins[side]} – ${state.wins[otherSide(side)]}`,
     rows: [
       ["Unidades destruidas", String(destroyed)],
       ["Experiencia", `+${gained.xp}`],

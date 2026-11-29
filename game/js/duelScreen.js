@@ -26,6 +26,7 @@ import {
   upgradeUnit,
   setReady,
   canPlace,
+  sidesOf,
 } from "./duel.js";
 import { arenaOf } from "./duelArenas.js";
 import { gradeStart, playTurn } from "./duelAI.js";
@@ -63,7 +64,9 @@ import { stagePlaces, armyHealth } from "./duelStage.js";
 import { createDuelMusicStage } from "./duelMusicStage.js";
 import { drawSong } from "./duelSongs.js";
 import { createNetFight, createOnce, mirrored } from "./duelNet.js";
-import { drawQuiz, drawQuizStats, quizLaneAt, quizStatRows } from "./duelQuizDraw.js";
+import { drawQuiz, drawQuizStats, quizLaneAt, quizStatTable } from "./duelQuizDraw.js";
+import { partySetup, partyOf, partyNames, partyOrder, humanFirst, cpusShop } from "./duelParty.js";
+import { drawPartyHud, drawPartyTags } from "./duelPartyDraw.js";
 
 // Against the computer the player is always the left-hand side.
 const PLAYER = "left";
@@ -124,6 +127,9 @@ export function createDuelScreen({
   music,
 }) {
   // --- a duel against the computer
+  // me: the side this browser's player has in it (the left one, shown on
+  // the left: in a duel of several the person is put first, duelParty.js).
+  let me = PLAYER;
   let state = null;
   let arena = 1;
   let grade = 1;
@@ -196,9 +202,9 @@ export function createDuelScreen({
   // The duel on screen and the side this player has in it (null: watching
   // two others, on the home network).
   const duel = () => (remote ? remote.state : state);
-  const mySide = () => (remote ? remote.net.you : PLAYER);
+  const mySide = () => (remote ? remote.net.you : me);
   // What this player may see of it.
-  const seen = () => (remote || state.phase !== "buy" ? duel() : duelView(state, PLAYER));
+  const seen = () => (remote || state.phase !== "buy" ? duel() : duelView(state, me));
 
   function forget() {
     selectedId = null;
@@ -235,26 +241,34 @@ export function createDuelScreen({
   let songs = {}; // the musical duels' songs still to play (duelSongs.js's drawSong)
   // (musical: fought to a song, on the keyboard; math: a Duelo Matemático,
   // the same with questions for keys.)
-  function start(arenaId, { musical = false, math = false } = {}) {
+  // players: who plays a musical duel or a Duelo Matemático (duelParty.js:
+  // up to four, each a person or the computer at a level; a person and the
+  // computer at its middle level unless told).
+  function start(arenaId, { musical = false, math = false, players = null } = {}) {
     musical = musical || math;
     remote = null;
+    me = PLAYER;
     profile = loadProfile(storage);
     arena = Math.min(arenaOf(arenaId).id, profile.league);
     grade = arena;
     const seed = Math.floor(Math.random() * 0x7fffffff);
-    const options = { arena, seed, left: startOf(profile), right: gradeStart(grade, seed) };
     if (musical) {
+      // Everybody starts alike; the computer's sides shop for themselves.
       const drawn = drawSong(songs);
       songs = drawn.bag;
-      options.song = drawn.song;
+      const setup = partySetup(humanFirst(players));
+      state = createMusicalDuel({ arena, seed, song: drawn.song, players: setup.players, cpus: setup.cpus, quiz: math });
+      if (music) music.load(state.musical.song);
+      photoStage.preload(arena);
+    } else {
+      state = createDuelState({ arena, seed, left: startOf(profile), right: gradeStart(grade, seed) });
     }
-    state = musical ? createMusicalDuel({ ...options, bots: { [RIVAL]: BOT_ACCURACY[grade - 1] }, quiz: math }) : createDuelState(options);
-    if (musical && music) music.load(state.musical.song);
-    if (musical) photoStage.preload(arena);
     state.paused = false;
     forget();
     picturesOf(arena);
-    playTurn(state, RIVAL, grade); // the computer shops first, and waits
+    // The computer shops first, and waits.
+    if (musical) cpusShop(state);
+    else playTurn(state, RIVAL, grade);
     return state;
   }
 
@@ -284,17 +298,17 @@ export function createDuelScreen({
   const picked = () => (duel().phase === "buy" ? army().find((u) => u.id === selectedId) : null) || null;
 
   function doBuy(type) {
-    act(() => buyUnit(state, PLAYER, type), { type: "duelBuy", unitType: type }, (result) => {
+    act(() => buyUnit(state, me, type), { type: "duelBuy", unitType: type }, (result) => {
       selectedId = result.unit.id;
     });
   }
   function doUpgrade(skill) {
     const unit = picked();
-    if (unit) act(() => upgradeUnit(state, PLAYER, unit.type, skill), { type: "duelUpgrade", unitType: unit.type, skill });
+    if (unit) act(() => upgradeUnit(state, me, unit.type, skill), { type: "duelUpgrade", unitType: unit.type, skill });
   }
   function doSell() {
     const id = selectedId;
-    act(() => sellUnit(state, PLAYER, id), { type: "duelSell", id }, () => {
+    act(() => sellUnit(state, me, id), { type: "duelSell", id }, () => {
       if (selectedId === id) selectedId = null;
     });
   }
@@ -341,7 +355,7 @@ export function createDuelScreen({
     if (!shopping()) return;
     if (army().length === 0) return refuse("empty-army");
     selectedId = null;
-    act(() => setReady(state, PLAYER), { type: "duelReady" }, () => {
+    act(() => setReady(state, me), { type: "duelReady" }, () => {
       if (!remote) watch();
     });
   }
@@ -363,7 +377,10 @@ export function createDuelScreen({
         settle = null;
       } else if (d.phase === "buy") {
         if (lastPhase === "over") forget(); // a rematch (on the home network)
-        if (!remote) playTurn(state, RIVAL, grade);
+        if (!remote) {
+          if (state.musical) cpusShop(state);
+          else playTurn(state, RIVAL, grade);
+        }
         if (d.round > 1) showToast(`Asalto ${d.round}`);
       } else if (d.phase === "over") {
         finish();
@@ -432,14 +449,15 @@ export function createDuelScreen({
     const math = Boolean(d.musical && d.musical.quiz);
     if (math) {
       // A Duelo Matemático's result: what each did in the whole duel.
-      const rival = side === "left" ? "right" : "left";
-      result.head = ["", "Tú", "Rival"];
-      result.rows = quizStatRows(d.musical.totals[side], d.musical.totals[rival]).map((row) => [row.label, row.mine, row.theirs]);
+      const order = partyOrder(d, side);
+      const names = partyNames(d, side);
+      result.head = ["", ...order.map((player) => (order.length > 2 ? names[player] : player === side ? "Tú" : "Rival"))];
+      result.rows = quizStatTable(order.map((player) => d.musical.totals[player])).map((row) => [row.label, ...row.values]);
     }
     if (d.musical) result.league = `Duelo ${math ? "matemático" : "musical"} de prueba: no cuenta para tu liga ni da experiencia`;
     showDuelResult(resultEl, result, {
       onRematch: () =>
-        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math }),
+        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical ? partyOf(d) : null }),
       onExit,
     });
   }
@@ -549,7 +567,7 @@ export function createDuelScreen({
     const flipped = Boolean(remote && isMusical && side === "right");
     let view = !remote ? seen() : isMusical ? netFight.view(between(), side, newsAge()) : between();
     if (flipped) view = mirrored(view);
-    const shownSide = flipped ? PLAYER : side || PLAYER;
+    const shownSide = flipped ? me : side || me;
     const art = picturesOf(d.arena);
     const musicalBuy = isMusical && d.phase === "buy";
     const musicalStage = isMusical && (d.phase === "combat" || d.phase === "roundEnd" || d.phase === "over");
@@ -586,15 +604,18 @@ export function createDuelScreen({
         buyPhase: true,
         selectedId,
       });
-      drawBuyHud(ctx, { view, side: scene.side, paused: scene.paused });
+      // (Three or four: a top of its own, a line a rival -- duelPartyDraw.js.)
+      if (sidesOf(view).length > 2) drawPartyHud(ctx, { view, side: scene.side, paused: scene.paused });
+      else drawBuyHud(ctx, { view, side: scene.side, paused: scene.paused });
       drawRhythmNotice(ctx, scene.notice);
       if (hangarEl) updateMusicalHangar(hangarEl, view, scene.side, picked());
       panelEl.classList.add("hidden");
     } else if (musicalStage) {
-      for (const s of ["left", "right"]) {
+      const several = sidesOf(view).length > 2;
+      for (const s of sidesOf(view)) {
         const cur = armyHealth(view, s);
-        if (cur > healthLag[s]) healthLag[s] = cur;
-        else healthLag[s] = Math.max(cur, healthLag[s] - dt * 0.42);
+        const was = healthLag[s] ?? 1;
+        healthLag[s] = cur > was ? cur : Math.max(cur, was - dt * 0.42);
       }
       if (playing) {
         const pace = approachOf(view.musical.tally[scene.side].streak);
@@ -657,13 +678,15 @@ export function createDuelScreen({
         paused: scene.paused,
       };
 
-      drawRhythmSides(ctx, rhythm);
+      if (!several) drawRhythmSides(ctx, rhythm);
       if (playing) (view.musical.quiz ? drawQuiz : drawRhythm)(ctx, rhythm);
       drawVolleys(ctx, rhythm);
+      if (several) drawPartyTags(ctx, rhythm, lastProjected);
       drawDuelBursts(ctx, scene);
       ctx.restore();
 
-      drawRhythmHud(ctx, rhythm);
+      if (several) drawPartyHud(ctx, rhythm);
+      else drawRhythmHud(ctx, rhythm);
       if (d.phase === "roundEnd") drawDuelBanner(ctx, scene);
       if (d.phase === "roundEnd" && view.musical.quiz) drawQuizStats(ctx, scene);
       if (playing) drawRhythmFlash(ctx, shake);
@@ -677,8 +700,8 @@ export function createDuelScreen({
       drawDuelShots(ctx, scene);
       drawDuelBursts(ctx, scene);
       drawDuelOver(ctx, scene);
-      updateDuelShop(shopEl, view, side || PLAYER, { watching: !side });
-      updateDuelUnitPanel(panelEl, view, side || PLAYER, drag ? null : picked());
+      updateDuelShop(shopEl, view, side || me, { watching: !side });
+      updateDuelUnitPanel(panelEl, view, side || me, drag ? null : picked());
     }
   }
 
@@ -713,7 +736,7 @@ export function createDuelScreen({
       remote.ask({ type: "duelKey", lane, at: guess.at });
       return;
     }
-    const result = pressKey(state, PLAYER, lane);
+    const result = pressKey(state, me, lane);
     if (!result.ok) return;
     presses[lane] = { age: 0, hit: result.hit };
     if (!result.hit) playSound("error");
@@ -726,7 +749,7 @@ export function createDuelScreen({
       if (guess.held !== null) remote.ask({ type: "duelKeyUp", lane, at: guess.at });
       result = { ok: true, held: guess.held };
     } else {
-      result = releaseKey(state, PLAYER, lane);
+      result = releaseKey(state, me, lane);
     }
     if (result.ok && result.held === false) {
       presses[lane] = { age: 0, hit: false };
@@ -792,7 +815,7 @@ export function createDuelScreen({
         refuse("blocked");
       } else {
         if (remote) settle = { id, x, y, ok: true, until: clock + SETTLE };
-        act(() => moveUnit(state, PLAYER, id, x, y), { type: "duelMove", id, x, y });
+        act(() => moveUnit(state, me, id, x, y), { type: "duelMove", id, x, y });
       }
     }
     press = null;

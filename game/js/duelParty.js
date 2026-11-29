@@ -1,0 +1,121 @@
+// Who plays a musical duel or a Duelo Matemático of up to four (the
+// user's, 2026-11-29: "on choosing the game, the number of players, and
+// for each whether it is the CPU or a person; and each CPU's level: easy,
+// medium, hard"). What the menu asks for is a list of players, one a side
+// in the duel's order:
+//
+//   [{ kind: "human" }, { kind: "cpu", level: "hard" }, ...]
+//
+// Here: that list made sound, what a duel is created with from it, the
+// computer's shopping for the sides it plays, and what each player is
+// called on screen. No page, and no duel of its own: duelRhythm.js has the
+// rules, duelScreen.js and host.js run them.
+import { ALL_SIDES, sidesOf } from "./duel.js";
+import { playTurn } from "./duelAI.js";
+import { CPU_LEVELS } from "./duelRhythm.js";
+
+export const LEVEL_NAMES = { easy: "fácil", medium: "medio", hard: "difícil" };
+// How the computer shops at each level (duelAI.js's grades: the higher, the
+// more it buys against what its rival fielded, the more it spends on
+// upgrades, and from the third on it stands in formation). Everybody
+// starts with the same money: the level is how it plays, not what it has.
+const SHOPS_AS = { easy: 1, medium: 2, hard: 3 };
+
+// A list of players as it should be: two to four of them, each a person or
+// the computer at a level. (Anything else in it is put right: fewer than
+// two are made up with the computer at the middle level, a level that
+// isn't one is the middle one.)
+export function soundParty(players) {
+  const list = (Array.isArray(players) ? players : []).slice(0, ALL_SIDES.length).map((player) => {
+    if (player && player.kind === "human") return { kind: "human" };
+    const level = player && CPU_LEVELS[player.level] ? player.level : "medium";
+    return { kind: "cpu", level };
+  });
+  if (list.length === 0) list.push({ kind: "human" });
+  while (list.length < 2) list.push({ kind: "cpu", level: "medium" });
+  return list;
+}
+
+// What a duel of these players is created with (duelRhythm.js's
+// createMusicalDuel): { players: how many, cpus: { side: level },
+// humans: the sides people play, in order }.
+export function partySetup(players) {
+  const list = soundParty(players);
+  const cpus = {};
+  const humans = [];
+  list.forEach((player, i) => {
+    if (player.kind === "cpu") cpus[ALL_SIDES[i]] = player.level;
+    else humans.push(ALL_SIDES[i]);
+  });
+  return { players: list.length, cpus, humans };
+}
+
+// The list of players a duel was created from, back (for a rematch).
+export function partyOf(state) {
+  const cpus = (state.musical && state.musical.cpus) || {};
+  return sidesOf(state).map((side) => (cpus[side] ? { kind: "cpu", level: cpus[side] } : { kind: "human" }));
+}
+
+// The computer shops for the sides it plays that haven't yet, and says it
+// is ready (duelAI.js). Call it when a purchase opens. Returns the sides
+// it shopped for.
+export function cpusShop(state) {
+  const done = [];
+  if (!state.musical || state.phase !== "buy") return done;
+  for (const side of sidesOf(state)) {
+    const level = state.musical.cpus[side];
+    // (A purchase may end with the last of them: the fight starts.)
+    if (!level || state.phase !== "buy" || state.sides[side].ready) continue;
+    playTurn(state, side, SHOPS_AS[level] || SHOPS_AS.medium);
+    done.push(side);
+  }
+  return done;
+}
+
+// What each player is called, for whoever plays `me` (null: somebody only
+// watching): { side: name } -- «Tú»; the computer by its level; any other
+// person by their place in the duel.
+export function partyNames(view, me) {
+  const cpus = (view.musical && view.musical.cpus) || {};
+  const names = {};
+  sidesOf(view).forEach((side, i) => {
+    if (side === me) names[side] = "Tú";
+    else if (cpus[side]) names[side] = `CPU ${LEVEL_NAMES[cpus[side]] || LEVEL_NAMES.medium}`;
+    else names[side] = `Jugador ${i + 1}`;
+  });
+  return names;
+}
+
+// The sides in the order the screen shows them to whoever plays `me`:
+// theirs first, then the others as they come.
+export function partyOrder(view, me) {
+  const order = sidesOf(view);
+  return order.includes(me) ? [me, ...order.filter((side) => side !== me)] : [...order];
+}
+
+// Where a list of players can be played from this page, and what to tell
+// whoever is choosing them: { how, note }.
+//   how: "local" -- in this browser: one person (or none: a duel to
+//        watch) and the computer; "net" -- several people, each on their
+//        own device, which the house's server holds (`networked`: this
+//        page is its own); null -- not from this page.
+export function partyPlan(players, { networked = false } = {}) {
+  const list = soundParty(players);
+  const people = list.filter((player) => player.kind === "human").length;
+  const cpus = list.length - people;
+  if (people === 0) return { how: "local", note: "Solo CPU: verás el duelo sin jugar" };
+  if (people === 1) return { how: "local", note: `Tú contra ${cpus} CPU` };
+  if (networked) {
+    return { how: "net", note: `${people} personas, cada una en su aparato: las demás abren esta misma dirección y se unen${cpus ? `. Más ${cpus} CPU` : ""}` };
+  }
+  return { how: null, note: "Para que jueguen varias personas, cada una en su aparato, hace falta el servidor de casa. Aquí: una persona y hasta tres CPU" };
+}
+
+// The list with its first person in the first place (on one device the
+// player's army is the left one), the others keeping their order.
+export function humanFirst(players) {
+  const list = soundParty(players);
+  const first = list.findIndex((player) => player.kind === "human");
+  if (first > 0) list.unshift(...list.splice(first, 1));
+  return list;
+}

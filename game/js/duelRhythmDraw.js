@@ -18,7 +18,7 @@ import { ARENA, arenaOf } from "./duelArenas.js";
 import { SIDES, UNIT_CAP, otherSide, ROUNDS_TO_WIN } from "./duel.js";
 import { LANES, ARROWS, fightChart, beatLines, songOf } from "./duelSongs.js";
 import { songClock, streakPower } from "./duelRhythm.js";
-import { armyHealth, danger } from "./duelStage.js";
+import { armyHealth, danger, SIDE_LOOK } from "./duelStage.js";
 import { duelHud } from "./duelUI.js";
 
 // ------------------------------------------------------------ 3D perspective math
@@ -1012,7 +1012,9 @@ export function drawVolleys(ctx, scene) {
     const isRocket = type === "rocket";
     const pwr = tally ? streakPower(tally[side]?.streak || 0) : 1;
     const boost = pwr >= 2 ? 1.38 : pwr > 1 ? 1.18 : 1;
-    const color = side === "left" ? (pwr > 1 ? "#58e8ff" : "#4aa3ff") : (pwr > 1 ? "#ff7a3c" : "#ff4d3d");
+    // (A third or fourth side's shells: in its colour.)
+    const color =
+      side === "third" || side === "fourth" ? SIDE_LOOK[side].ring : side === "left" ? (pwr > 1 ? "#58e8ff" : "#4aa3ff") : pwr > 1 ? "#ff7a3c" : "#ff4d3d";
     const core = pwr > 1 ? "#fff4b8" : "#fff7dc";
     const spread = ((idx % 5) - 2) * 14;
     const arc = (isRocket ? 165 : heavy ? 118 : 72) + spread;
@@ -1201,7 +1203,7 @@ export function drawVolleys(ctx, scene) {
 
 // ------------------------------------------------------------ 3D beveled fighting-game top HUD
 
-function drawAngledBar(ctx, x, y, w, h, fillRatio, lagRatio, { fromRight = false, color = "#38bdf8", dangerColor = "#ff4d3d", cells = 10 } = {}) {
+export function drawAngledBar(ctx, x, y, w, h, fillRatio, lagRatio, { fromRight = false, color = "#38bdf8", dangerColor = "#ff4d3d", cells = 10 } = {}) {
   const skew = 14;
   ctx.save();
   ctx.beginPath();
@@ -1260,7 +1262,7 @@ function drawAngledBar(ctx, x, y, w, h, fillRatio, lagRatio, { fromRight = false
   ctx.restore();
 }
 
-function drawMetallicCrest(ctx, title, subtitle, songName) {
+export function drawMetallicCrest(ctx, title, subtitle, songName) {
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(MID - 94, 5);

@@ -12,6 +12,7 @@ import {
   duelNotice,
   hangarHint,
 } from "./duelUI.js";
+import { createMusicalDuel } from "./duelRhythm.js";
 import { DUEL_UNITS, createDuelState, buyUnit, upgradeUnit, setReady, stepDuel, duelView, STEP, ROUND_END_TIME } from "./duel.js";
 import { freshProfile, recordDuel, assignPoint, xpProgress } from "./duelProfile.js";
 
@@ -264,4 +265,38 @@ test("the hangar's hint: what to buy with nothing bought, what each vehicle is g
     if (unit.armored) assert.match(tip, /aguanta/i, `${type} is armoured`);
     if (unit.antiArmor) assert.match(tip, /tanques/i, `${type} is made against armour`);
   }
+});
+
+// (Three and four players, all against all: the user's, 2026-11-29.)
+test("a round of several players: its banner says who took it, and the duel's result everybody's rounds", () => {
+  const s = createMusicalDuel({ arena: 1, seed: 3, players: 4, cpus: { right: "easy", fourth: "hard" } });
+  s.phase = "roundEnd";
+  s.lastRound = { round: 1, winner: "left", reason: "wipe", income: { left: 75, right: 50, third: 50, fourth: 50 } };
+  const won = roundBanner(s, "left");
+  assert.equal(won.won, true);
+  assert.equal(won.title, "¡ASALTO GANADO!");
+  assert.match(won.detail, /último en pie/);
+  const lost = roundBanner(s, "third");
+  assert.equal(lost.won, false);
+  assert.match(lost.detail, /Jugador 1/, "who won it, by name");
+  s.lastRound = { ...s.lastRound, winner: "fourth", reason: "time" };
+  assert.match(roundBanner(s, "left").detail, /CPU difícil/);
+  assert.match(roundBanner(s, "fourth").detail, /más ejército/);
+  // The end of the duel: one's own rounds first, then the others' in order.
+  s.phase = "over";
+  s.winner = "fourth";
+  s.wins = { left: 1, right: 0, third: 2, fourth: 3 };
+  const profile = { level: 2, points: {}, league: 1, leagueWins: 0, champion: false };
+  const gained = { xp: 0, levels: 0, promoted: false, champion: false };
+  const mine = duelResult(s, "third", gained, profile, "computer");
+  assert.equal(mine.won, false);
+  assert.equal(mine.score, "2 – 1 – 0 – 3");
+  assert.ok(mine.news.some((line) => /Gana el duelo CPU difícil/.test(line)));
+  assert.equal(duelResult(s, "fourth", gained, profile, "computer").title, "¡VICTORIA!");
+  // Between two it says what it always said.
+  const two = createMusicalDuel({ arena: 1, seed: 3 });
+  two.phase = "over";
+  two.winner = "left";
+  two.wins = { left: 3, right: 1 };
+  assert.equal(duelResult(two, "left", gained, profile, "computer").score, "3 – 1");
 });
