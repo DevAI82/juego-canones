@@ -21,9 +21,9 @@ const MISTAKES = ["miss", "wrong", "drop"];
 // out (its army has fallen), hits, misses, streak, wins, ready (while
 // shopping), failing (0 to 1: it has just made a mistake), target (the
 // player's streak fires at it) }.
-export function rivalLines(view, me) {
+export function rivalLines(view, me, { shared = false } = {}) {
   const m = view.musical;
-  const names = partyNames(view, me);
+  const names = partyNames(view, shared ? null : me);
   const fighting = view.phase === "combat" && m.round === view.round;
   const target = fighting && m.quiz && me ? worstRival(view, me) : null;
   return partyOrder(view, me)
@@ -103,7 +103,9 @@ export function drawPartyHud(ctx, scene) {
   ctx.font = "900 13px sans-serif";
   ctx.textAlign = "left";
   ctx.fillStyle = "#7dd3fc";
-  ctx.fillText(buying ? `TU EJÉRCITO (${mine.army.length}/${UNIT_CAP})` : "TU EJÉRCITO", barX + 8, barY + barH + 17);
+  // (Two at one keyboard: the left army is its player's, by name.)
+  const whose = scene.shared ? partyNames(view, null)[side].toUpperCase() : "TU EJÉRCITO";
+  ctx.fillText(buying ? `${whose} (${mine.army.length}/${UNIT_CAP})` : whose, barX + 8, barY + barH + 17);
   ctx.textAlign = "right";
   ctx.fillStyle = buying ? "#ffe27a" : "#ffffff";
   ctx.fillText(buying ? hud.money : `${Math.ceil(myHealth * 100)}%`, barX + barW - 18, barY + 18);
@@ -123,7 +125,7 @@ export function drawPartyHud(ctx, scene) {
   ctx.shadowBlur = 0;
 
   // The rivals, one a line.
-  const lines = rivalLines(view, side);
+  const lines = rivalLines(view, side, { shared: Boolean(scene.shared) });
   const x0 = 700;
   const w = 196;
   const rowH = lines.length > 2 ? 31 : 40;

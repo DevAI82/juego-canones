@@ -101,13 +101,19 @@ export function partyOrder(view, me) {
 //   how: "local" -- in this browser: one person (or none: a duel to
 //        watch) and the computer; "net" -- several people, each on their
 //        own device, which the house's server holds (`networked`: this
-//        page is its own); null -- not from this page.
-export function partyPlan(players, { networked = false } = {}) {
+//        page is its own); "shared" -- two people at this keyboard (a
+//        Duelo Matemático only: `math`), which away from home is the only
+//        way for two and at home is theirs to choose (`sameKeyboard`);
+//        null -- not from this page.
+export function partyPlan(players, { networked = false, math = false, sameKeyboard = false } = {}) {
   const list = soundParty(players);
   const people = list.filter((player) => player.kind === "human").length;
   const cpus = list.length - people;
   if (people === 0) return { how: "local", note: "Solo CPU: verás el duelo sin jugar" };
   if (people === 1) return { how: "local", note: `Tú contra ${cpus} CPU` };
+  if (canShare(list, math) && (sameKeyboard || !networked)) {
+    return { how: "shared", note: `Dos personas en este teclado: Jugador 1 responde con 1 2 3 4 y Jugador 2 con 7 8 9 0 (o el teclado numérico)${cpus ? `. Más ${cpus} CPU` : ""}` };
+  }
   if (networked) {
     return { how: "net", note: `${people} personas, cada una en su aparato: las demás abren esta misma dirección y se unen${cpus ? `. Más ${cpus} CPU` : ""}` };
   }
@@ -121,4 +127,17 @@ export function humanFirst(players) {
   const first = list.findIndex((player) => player.kind === "human");
   if (first > 0) list.unshift(...list.splice(first, 1));
   return list;
+}
+
+// Whether these players can share one keyboard: a Duelo Matemático (four
+// keys a player; a song's seven don't fit twice) of exactly two people.
+export function canShare(players, math) {
+  return Boolean(math) && soundParty(players).filter((player) => player.kind === "human").length === 2;
+}
+
+// The list with its people in the first places (two at one keyboard have
+// the left and the right sides), the computer's after them.
+export function humansFirst(players) {
+  const list = soundParty(players);
+  return [...list.filter((player) => player.kind === "human"), ...list.filter((player) => player.kind !== "human")];
 }

@@ -17,7 +17,7 @@
 //   onJoin(side)         -- one against the other: take that free side
 //   onRecords(), onQuitToMain(), onResume(), onSettingsChange(settings)
 
-import { soundParty, partyPlan, LEVEL_NAMES } from "./duelParty.js";
+import { soundParty, partyPlan, canShare, LEVEL_NAMES } from "./duelParty.js";
 
 const SLOT_NAMES = { auto: "Autoguardado", 1: "Hueco 1", 2: "Hueco 2", 3: "Hueco 3" };
 const pad = (n) => String(n).padStart(2, "0");
@@ -74,6 +74,10 @@ export function createMenu(root, handlers) {
   let partyCount = 2;
   const partySlots = [{ kind: "human" }, { kind: "cpu", level: "medium" }, { kind: "cpu", level: "medium" }, { kind: "cpu", level: "medium" }];
   const party = () => soundParty(partySlots.slice(0, partyCount));
+  // Two people in a Duelo Matemático, at home: each on their own device,
+  // or both at this keyboard.
+  let sameKeyboard = false;
+  const planOfParty = () => partyPlan(party(), { networked: Boolean(handlers.networked), math: duelMath, sameKeyboard });
 
   function open(ctx, screen) {
     context = ctx;
@@ -274,7 +278,12 @@ export function createMenu(root, handlers) {
       }
       list.append(row);
     });
-    const plan = partyPlan(party(), { networked: Boolean(handlers.networked) });
+    // (Where two people play, when there is a choice.)
+    const where = box.querySelector(".party-where");
+    const choice = Boolean(handlers.networked) && canShare(party(), duelMath);
+    where.classList.toggle("hidden", !choice);
+    for (const btn of where.querySelectorAll("[data-party-where]")) btn.classList.toggle("active", (btn.dataset.partyWhere === "same") === sameKeyboard);
+    const plan = planOfParty();
     box.querySelector(".party-note").textContent = plan.note;
     box.querySelector("[data-party-start]").disabled = !plan.how;
   }
@@ -284,7 +293,9 @@ export function createMenu(root, handlers) {
     const count = target.closest("[data-party-count]");
     const kind = target.closest("[data-party-kind]");
     const level = target.closest("[data-party-level]");
-    if (count) partyCount = Number(count.dataset.partyCount);
+    const where = target.closest("[data-party-where]");
+    if (where) sameKeyboard = where.dataset.partyWhere === "same";
+    else if (count) partyCount = Number(count.dataset.partyCount);
     else if (kind) {
       const slot = partySlots[Number(kind.dataset.slot)];
       slot.kind = kind.dataset.partyKind;
@@ -302,14 +313,14 @@ export function createMenu(root, handlers) {
   // or -- several people -- the house's game, as any other at home.
   async function startParty() {
     const players = party();
-    const plan = partyPlan(players, { networked: Boolean(handlers.networked) });
+    const plan = planOfParty();
     if (!plan.how) return;
     if (plan.how === "net") {
       if (!(await confirm("Esto empezará una partida nueva para todos los jugadores. ¿Seguir?"))) return;
       return handlers.onNewGame(1, { mode: "duelNet", musical: true, math: duelMath, players });
     }
     if (handlers.hasGame() && !(await confirm("Dejarás la partida en curso. ¿Empezar el duelo?"))) return;
-    handlers.onNewGame(1, { mode: "duel", musical: true, math: duelMath, players });
+    handlers.onNewGame(1, { mode: "duel", musical: true, math: duelMath, players, shared: plan.how === "shared" });
   }
 
   function renderLevels() {

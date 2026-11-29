@@ -6,7 +6,7 @@ import { TRACKS } from "./duelTracks.js";
 import { QUIZ_LANES, QUIZ_BREAK } from "./duelQuiz.js";
 import { createMusicalDuel, stepMusicalDuel, pressKey, songClock, questionOf } from "./duelRhythm.js";
 import { TRACK } from "./duelRhythmDraw.js";
-import { QUIZ_CARD, quizBox, quizLaneAt, quizCardAt, quizShown, quizStreakLine, quizStatRows, quizStatTable } from "./duelQuizDraw.js";
+import { QUIZ_CARD, quizBox, quizLaneAt, quizCardAt, quizShown, quizStreakLine, quizStatRows, quizStatTable, quizSharedBox, quizSharedLaneAt, SHARED_KEYS } from "./duelQuizDraw.js";
 import { QUIZ_STREAK_FROM } from "./duelRhythm.js";
 
 for (const id of Object.keys(TRACKS)) delete TRACKS[id];
@@ -160,4 +160,27 @@ test("the statistics of three or four players: a column each, the best of each r
     assert.deepEqual([r.label, r.values[0], r.values[1]], [two[i].label, two[i].mine, two[i].theirs]);
     assert.deepEqual(r.best, two[i].better === "mine" ? [0] : two[i].better === "theirs" ? [1] : []);
   });
+});
+
+test("two players at one keyboard: each has four answers of their own, side by side on the track, and four keys", () => {
+  const boxes = [0, 1].map((player) => QUIZ_LANES.map((_, i) => quizSharedBox(player, i)));
+  for (const [player, row] of boxes.entries()) {
+    row.forEach((box, i) => {
+      assert.ok(box.x >= TRACK.x0 && box.x + box.w <= TRACK.x1, `player ${player + 1}, box ${i}: on the track`);
+      assert.ok(box.w >= 60 && box.h >= 80);
+      if (i > 0) assert.ok(box.x >= row[i - 1].x + row[i - 1].w);
+      assert.deepEqual(quizSharedLaneAt({ x: box.x + box.w / 2, y: box.y + box.h / 2 }), { player, lane: QUIZ_LANES[i] });
+    });
+  }
+  // The first player's on the left, the second's on the right, apart.
+  assert.ok(boxes[0][3].x + boxes[0][3].w < boxes[1][0].x);
+  assert.ok(Math.abs(boxes[0][0].x + (boxes[1][3].x + boxes[1][3].w) - ARENA.width) < 1e-9, "mirrored about the middle");
+  assert.equal(quizSharedLaneAt({ x: ARENA.width / 2, y: boxes[0][0].y + 10 }), null, "between the two");
+  assert.equal(quizSharedLaneAt({ x: boxes[0][0].x + 5, y: 200 }), null);
+  // Their keys: 1 2 3 4 for the first; 7 8 9 0, or the number pad, for the second.
+  assert.deepEqual(SHARED_KEYS.Digit1, { player: 0, lane: "1" });
+  assert.deepEqual(SHARED_KEYS.Digit4, { player: 0, lane: "4" });
+  assert.deepEqual([SHARED_KEYS.Digit7, SHARED_KEYS.Digit8, SHARED_KEYS.Digit9, SHARED_KEYS.Digit0].map((k) => k.lane), QUIZ_LANES);
+  assert.ok([SHARED_KEYS.Digit7, SHARED_KEYS.Digit0, SHARED_KEYS.Numpad1, SHARED_KEYS.Numpad4].every((k) => k.player === 1));
+  assert.equal(SHARED_KEYS.Digit5, undefined);
 });

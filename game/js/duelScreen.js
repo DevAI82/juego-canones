@@ -64,8 +64,8 @@ import { stagePlaces, armyHealth } from "./duelStage.js";
 import { createDuelMusicStage } from "./duelMusicStage.js";
 import { drawSong } from "./duelSongs.js";
 import { createNetFight, createOnce, mirrored, seenFrom } from "./duelNet.js";
-import { drawQuiz, drawQuizStats, quizLaneAt, quizStatTable } from "./duelQuizDraw.js";
-import { partySetup, partyOf, partyNames, partyOrder, humanFirst, cpusShop } from "./duelParty.js";
+import { drawQuiz, drawQuizShared, drawQuizStats, quizLaneAt, quizSharedLaneAt, quizStatTable, SHARED_KEYS } from "./duelQuizDraw.js";
+import { partySetup, partyOf, partyNames, partyOrder, humanFirst, humansFirst, cpusShop } from "./duelParty.js";
 import { drawPartyHud, drawPartyTags } from "./duelPartyDraw.js";
 
 // Against the computer the player is always the left-hand side.
@@ -130,6 +130,10 @@ export function createDuelScreen({
   // me: the side this browser's player has in it (the left one, shown on
   // the left: in a duel of several the person is put first, duelParty.js).
   let me = PLAYER;
+  // locals: the two sides that share this keyboard, in a Duelo Matemático
+  // of two people on one device (null otherwise). They shop one after the
+  // other -- `me` is whoever's turn it is -- and fight side by side.
+  let locals = null;
   let state = null;
   let arena = 1;
   let grade = 1;
@@ -244,10 +248,12 @@ export function createDuelScreen({
   // players: who plays a musical duel or a Duelo Matemático (duelParty.js:
   // up to four, each a person or the computer at a level; a person and the
   // computer at its middle level unless told).
-  function start(arenaId, { musical = false, math = false, players = null } = {}) {
+  // shared: its two people play at this one keyboard.
+  function start(arenaId, { musical = false, math = false, players = null, shared = false } = {}) {
     musical = musical || math;
     remote = null;
     me = PLAYER;
+    locals = null;
     profile = loadProfile(storage);
     arena = Math.min(arenaOf(arenaId).id, profile.league);
     grade = arena;
@@ -256,8 +262,9 @@ export function createDuelScreen({
       // Everybody starts alike; the computer's sides shop for themselves.
       const drawn = drawSong(songs);
       songs = drawn.bag;
-      const setup = partySetup(humanFirst(players));
-      state = createMusicalDuel({ arena, seed, song: drawn.song, players: setup.players, cpus: setup.cpus, quiz: math });
+      const setup = partySetup(shared && math ? humansFirst(players) : humanFirst(players));
+      if (shared && math && setup.humans.length === 2) locals = setup.humans;
+      state = createMusicalDuel({ arena, seed, song: drawn.song, players: setup.players, cpus: setup.cpus, quiz: math, apart: Boolean(locals) });
       if (music) music.load(state.musical.song);
       photoStage.preload(arena);
     } else {
@@ -451,13 +458,27 @@ export function createDuelScreen({
       // A Duelo Matemático's result: what each did in the whole duel.
       const order = partyOrder(d, side);
       const names = partyNames(d, side);
+      const shared = Boolean(!remote && locals);
+      if (shared) {
+        // Two at one keyboard: nobody's victory or defeat -- whose duel it was.
+        const everybody = partyNames(d, null);
+        result.won = true;
+        result.title = `¡GANA ${everybody[d.winner].toUpperCase()}!`;
+        result.score = sidesOf(d)
+          .map((player) => d.wins[player])
+          .join(" – ");
+        result.news = [];
+        result.head = ["", ...sidesOf(d).map((player) => everybody[player])];
+        result.rows = quizStatTable(sidesOf(d).map((player) => d.musical.totals[player])).map((row) => [row.label, ...row.values]);
+      } else {
       result.head = ["", ...order.map((player) => (order.length > 2 ? names[player] : player === side ? "Tú" : "Rival"))];
       result.rows = quizStatTable(order.map((player) => d.musical.totals[player])).map((row) => [row.label, ...row.values]);
+      }
     }
     if (d.musical) result.league = `Duelo ${math ? "matemático" : "musical"} de prueba: no cuenta para tu liga ni da experiencia`;
     showDuelResult(resultEl, result, {
       onRematch: () =>
-        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical ? partyOf(d) : null }),
+        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical ? partyOf(d) : null, shared: Boolean(!remote && locals) }),
       onExit,
     });
   }
@@ -558,6 +579,15 @@ export function createDuelScreen({
     }
     if (settle && clock > settle.until) settle = null;
 
+    // Two at one keyboard: while they shop, whoever hasn't finished is the
+    // one at the screen; in the fight, both.
+    if (locals && !remote) {
+      const turn = d.phase === "buy" ? locals.find((s) => !d.sides[s].ready) || locals[0] : locals[0];
+      if (turn !== me) {
+        me = turn;
+        selectedId = null;
+      }
+    }
     const side = mySide();
     const isMusical = Boolean(d.musical);
     // A musical duel on the home network: the keys by this browser's own
@@ -570,7 +600,11 @@ export function createDuelScreen({
     const flipped = Boolean(remote && isMusical && side && side !== "left");
     let view = !remote ? seen() : isMusical ? netFight.view(between(), side, newsAge()) : between();
     if (flipped) view = partyOfSeveral ? seenFrom(view, side) : mirrored(view);
-    const shownSide = flipped ? me : side || me;
+    // (The second of two at one keyboard, shopping: their army as the left one.)
+    const turned = Boolean(!remote && locals && me !== PLAYER);
+    if (turned) view = seenFrom(view, me);
+    const shownSide = flipped || turned ? PLAYER : side || me;
+    const sharing = Boolean(!remote && locals);
     const art = picturesOf(d.arena);
     const musicalBuy = isMusical && d.phase === "buy";
     const musicalStage = isMusical && (d.phase === "combat" || d.phase === "roundEnd" || d.phase === "over");
@@ -594,7 +628,13 @@ export function createDuelScreen({
       drag: drag || settle,
       scorch,
       bursts,
-      notice: remote ? duelNotice(remote.net, remote.address) : "",
+      notice: remote
+        ? duelNotice(remote.net, remote.address)
+        : sharing && d.phase === "buy"
+          ? `${partyNames(d, null)[me]}: elige tu ejército y pulsa «¡A la batalla!»`
+          : sharing && d.phase === "roundEnd" && d.lastRound
+            ? `Asalto para ${partyNames(d, null)[d.lastRound.winner]}`
+            : "",
       paused: Boolean(d.paused) && !(remote && (remote.net.waiting || remote.net.gone)),
     };
 
@@ -608,7 +648,7 @@ export function createDuelScreen({
         selectedId,
       });
       // (Three or four: a top of its own, a line a rival -- duelPartyDraw.js.)
-      if (sidesOf(view).length > 2) drawPartyHud(ctx, { view, side: scene.side, paused: scene.paused });
+      if (sidesOf(view).length > 2 || sharing) drawPartyHud(ctx, { view, side: scene.side, paused: scene.paused, shared: sharing });
       else drawBuyHud(ctx, { view, side: scene.side, paused: scene.paused });
       drawRhythmNotice(ctx, scene.notice);
       if (hangarEl) updateMusicalHangar(hangarEl, view, scene.side, picked());
@@ -626,7 +666,7 @@ export function createDuelScreen({
       } else {
         approach = APPROACH;
       }
-      const shake = playing ? shakeOf(view, scene.side) : { x: 0, y: 0, red: 0 };
+      const shake = playing && !sharing ? shakeOf(view, scene.side) : { x: 0, y: 0, red: 0 };
 
       ctx.save();
       ctx.translate(shake.x * 0.55, shake.y * 0.55);
@@ -679,19 +719,22 @@ export function createDuelScreen({
         healthLag,
         impacts,
         paused: scene.paused,
+        shared: sharing,
       };
 
-      if (!several) drawRhythmSides(ctx, rhythm);
-      if (playing) (view.musical.quiz ? drawQuiz : drawRhythm)(ctx, rhythm);
+      if (!several && !sharing) drawRhythmSides(ctx, rhythm);
+      if (playing && sharing) drawQuizShared(ctx, { view: rhythmView, sides: locals, presses, loading });
+      else if (playing) (view.musical.quiz ? drawQuiz : drawRhythm)(ctx, rhythm);
       drawVolleys(ctx, rhythm);
       if (several) drawPartyTags(ctx, rhythm, lastProjected);
       drawDuelBursts(ctx, scene);
       ctx.restore();
 
-      if (several) drawPartyHud(ctx, rhythm);
+      if (several || sharing) drawPartyHud(ctx, rhythm);
       else drawRhythmHud(ctx, rhythm);
-      if (d.phase === "roundEnd") drawDuelBanner(ctx, scene);
-      if (d.phase === "roundEnd" && view.musical.quiz) drawQuizStats(ctx, scene);
+      // (Two at one keyboard: nobody's banner -- the notice says whose round it was.)
+      if (d.phase === "roundEnd" && !sharing) drawDuelBanner(ctx, scene);
+      if (d.phase === "roundEnd" && view.musical.quiz) drawQuizStats(ctx, { ...scene, shared: sharing });
       if (playing) drawRhythmFlash(ctx, shake);
       drawRhythmNotice(ctx, scene.notice);
       panelEl.classList.add("hidden");
@@ -760,7 +803,21 @@ export function createDuelScreen({
     }
   }
 
+  // Two at one keyboard: a key is one of the two players' (duelQuizDraw.js's SHARED_KEYS).
+  function pressShared(player, lane) {
+    const side = locals[player];
+    const result = pressKey(state, side, lane);
+    if (!result.ok) return;
+    presses[`${side}:${lane}`] = { age: 0, hit: result.hit };
+    if (!result.hit) playSound("error");
+  }
+
   function key(code, repeat = false) {
+    if (locals && !remote && state && state.musical) {
+      const pressed = SHARED_KEYS[code];
+      if (pressed && !repeat && playingKeys()) pressShared(pressed.player, pressed.lane);
+      return Boolean(pressed);
+    }
     const lane = KEY_LANE[code];
     const d = duel();
     if (!lane || !d || !d.musical) return false;
@@ -774,6 +831,11 @@ export function createDuelScreen({
   }
 
   function pointerDown(pos) {
+    if (playingKeys() && locals && !remote) {
+      const pressed = quizSharedLaneAt(pos);
+      if (pressed) pressShared(pressed.player, pressed.lane);
+      return;
+    }
     if (playingKeys()) {
       const lane = duel().musical.quiz ? quizLaneAt(pos) : laneAt(pos);
       if (lane) pressLane(lane);

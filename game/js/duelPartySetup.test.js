@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ALL_SIDES, sidesOf, duelView } from "./duel.js";
 import { CPU_LEVELS, createMusicalDuel } from "./duelRhythm.js";
-import { soundParty, partySetup, partyOf, cpusShop, partyNames, partyOrder, partyPlan, humanFirst } from "./duelParty.js";
+import { soundParty, partySetup, partyOf, cpusShop, partyNames, partyOrder, partyPlan, humanFirst, humansFirst, canShare } from "./duelParty.js";
 
 const human = { kind: "human" };
 const cpu = (level) => ({ kind: "cpu", level });
@@ -89,4 +89,28 @@ test("on one device the person takes the first place, the others keeping their o
   assert.deepEqual(humanFirst([cpu("easy"), cpu("hard"), human, cpu("medium")]), [human, cpu("easy"), cpu("hard"), cpu("medium")]);
   assert.deepEqual(humanFirst([human, cpu("easy")]), [human, cpu("easy")]);
   assert.deepEqual(humanFirst([cpu("easy"), cpu("hard")]), [cpu("easy"), cpu("hard")]);
+});
+
+// (The user's, 2026-11-29, asked where several people play: "each on their
+// own device, and two at the same keyboard too" -- the Duelo Matemático
+// only: a song's keys are seven a player.)
+test("two people can share a keyboard in a Duelo Matemático: on any page, and at home if they say so", () => {
+  const pair = [human, cpu("easy"), human];
+  assert.equal(canShare(pair, true), true);
+  assert.equal(canShare(pair, false), false, "a musical duel's keys don't fit twice on a keyboard");
+  assert.equal(canShare([human, human, human], true), false, "two, no more");
+  assert.equal(canShare([human, cpu("easy")], true), false);
+  // Away from home it is the only way for two.
+  const here = partyPlan(pair, { networked: false, math: true });
+  assert.equal(here.how, "shared");
+  assert.match(here.note, /1 2 3 4/);
+  assert.match(here.note, /7 8 9 0/);
+  assert.equal(partyPlan(pair, { networked: false, math: false }).how, null);
+  // At home: each on their own device unless they choose the one keyboard.
+  assert.equal(partyPlan(pair, { networked: true, math: true }).how, "net");
+  assert.equal(partyPlan(pair, { networked: true, math: true, sameKeyboard: true }).how, "shared");
+  assert.equal(partyPlan(pair, { networked: true, math: false, sameKeyboard: true }).how, "net");
+  // The two people take the first two places.
+  assert.deepEqual(humansFirst([cpu("hard"), human, cpu("easy"), human]), [human, human, cpu("hard"), cpu("easy")]);
+  assert.deepEqual(humansFirst([human, cpu("easy")]), [human, cpu("easy")]);
 });

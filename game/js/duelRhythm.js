@@ -167,7 +167,7 @@ const stands = (state, side) => state.units.some((u) => u.alive && u.side === si
 // sides (duel.js; two unless told). `cpus`: the sides the computer plays
 // by level -- { right: "easy", third: "hard" } (CPU_LEVELS; one that isn't
 // a level is the middle one).
-export function createMusicalDuel({ song, bots = {}, cpus = {}, slack = 0, quiz = false, ...options } = {}) {
+export function createMusicalDuel({ song, bots = {}, cpus = {}, slack = 0, quiz = false, apart = false, ...options } = {}) {
   const state = createDuelState(options);
   const played = {};
   const levels = {};
@@ -209,7 +209,10 @@ export function createMusicalDuel({ song, bots = {}, cpus = {}, slack = 0, quiz 
     // t (s it reaches the line) }; marks[side] says what became of each.
     // shoots: a side's right answer on a streak, since the last tick: its
     // army fires. loaded: s until that army can fire so again.
-    state.musical.quiz = { seed: state.rng };
+    // apart: each side has questions of its own (two players at one
+    // keyboard, who would otherwise copy each other's key); the same ones
+    // for everybody without it -- a fair race, each on their own device.
+    state.musical.quiz = { seed: state.rng, apart: Boolean(apart) };
     state.musical.asks = each(state, () => []);
     state.musical.shoots = each(state, () => 0); // (times a volley: 1, or more for a quick answer)
     state.musical.loaded = each(state, () => 0);
@@ -233,8 +236,11 @@ function freshStats() {
 // The question a side was asked (one of musical.asks): duelQuiz.js's
 // { text, answer, options, lane }.
 export function questionOf(m, ask) {
-  return quizQuestion(m.quiz.seed, m.round, ask.n, ask.level);
+  return quizQuestion(m.quiz.seed + (ask.own || 0) * OWN_SEED, m.round, ask.n, ask.level);
 }
+// (A side's place in the duel times this, added to the seed, when each
+// side has its own questions: `ask.own`.)
+const OWN_SEED = 7919;
 
 // s into its song a musical duel's fight is, to the frame. (A fight about
 // to start is where its round starts.)
@@ -323,6 +329,7 @@ function ask(state, side, open) {
   if (open >= quizSpan(m.song, m.round).end - 1) return;
   const level = quizLevel(m.tally[side].streak);
   const next = { n: m.asks[side].length, level, open, t: open + quizTime(level) };
+  if (m.quiz.apart) next.own = sidesOf(state).indexOf(side);
   const accuracy = m.bots[side];
   if (accuracy !== undefined) {
     next.right = duelRandom(state) < accuracy;

@@ -26,8 +26,8 @@ import {
 for (const id of Object.keys(TRACKS)) delete TRACKS[id];
 
 // A Duelo Matemático with these armies, both sides ready: the fight is on.
-function quiz({ left = ["tank"], right = ["tank"], bots = {}, slack = 0, seed = 7, math = true } = {}) {
-  const s = createMusicalDuel({ arena: 1, seed, bots, slack, quiz: math, left: { money: 5000 }, right: { money: 5000 } });
+function quiz({ left = ["tank"], right = ["tank"], bots = {}, slack = 0, seed = 7, math = true, apart = false } = {}) {
+  const s = createMusicalDuel({ arena: 1, seed, bots, slack, quiz: math, apart, left: { money: 5000 }, right: { money: 5000 } });
   for (const type of left) assert.ok(buyUnit(s, "left", type).ok);
   for (const type of right) assert.ok(buyUnit(s, "right", type).ok);
   setReady(s, "left");
@@ -467,4 +467,20 @@ test("a long streak and a quick answer don't pile up without end, and a mistake'
   };
   assert.ok(lost(0) > 0);
   assert.ok(Math.abs(lost(30) - lost(0)) < 1e-6);
+});
+
+// (Mine, 2026-11-29: side by side, with the same question in front of
+// both, one need only press what the other pressed.)
+test("two at one keyboard are asked different questions, as hard as each other's", () => {
+  const texts = (s, side) => Array.from({ length: 12 }, (_, n) => questionOf(s.musical, { ...s.musical.asks[side][0], n }).text);
+  const together = quiz();
+  assert.deepEqual(texts(together, "left"), texts(together, "right"), "each on their own device: the same ones, a fair race");
+  const apart = quiz({ apart: true });
+  const mine = texts(apart, "left");
+  const theirs = texts(apart, "right");
+  const alike = mine.filter((text, n) => text === theirs[n]).length;
+  assert.ok(alike <= 3, `${alike} of 12 questions the same`);
+  assert.equal(apart.musical.asks.left[0].level, apart.musical.asks.right[0].level);
+  // And each side's own stay the same wherever they are worked out.
+  assert.deepEqual(texts(apart, "right"), theirs);
 });
