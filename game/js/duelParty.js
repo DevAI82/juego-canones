@@ -10,8 +10,8 @@
 // computer's shopping for the sides it plays, and what each player is
 // called on screen. No page, and no duel of its own: duelRhythm.js has the
 // rules, duelScreen.js and host.js run them.
-import { ALL_SIDES, sidesOf } from "./duel.js";
-import { playTurn } from "./duelAI.js";
+import { ALL_SIDES, sidesOf, createDuelState } from "./duel.js";
+import { playTurn, freeSkills } from "./duelAI.js";
 import { CPU_LEVELS } from "./duelRhythm.js";
 
 export const LEVEL_NAMES = { easy: "fácil", medium: "medio", hard: "difícil" };
@@ -20,6 +20,42 @@ export const LEVEL_NAMES = { easy: "fácil", medium: "medio", hard: "difícil" }
 // upgrades, and from the third on it stands in formation). Everybody
 // starts with the same money: the level is how it plays, not what it has.
 const SHOPS_AS = { easy: 1, medium: 2, hard: 3 };
+// The duel itself -- armies that fight by themselves (the user's,
+// 2026-11-29: up to four there too, "and the CPU's level to choose").
+// There the army is everything, and a better head alone doesn't show:
+// with the same money the hard computer beat the easy one in 29 duels of
+// 60 (tools/duel/free_duels.mjs). So a level is a head (duelAI.js's
+// grades) and a kit: the easy one starts with less money than a person,
+// the middle one with as much, the hard one with more and some skill
+// levels. First figures, set with duels among computers: nobody has played
+// against them yet.
+export const DUEL_LEVELS = {
+  easy: { head: 1, money: 80, free: 0 },
+  medium: { head: 3, money: 100, free: 0 },
+  hard: { head: 5, money: 130, free: 3 },
+};
+
+// The sides the computer plays in a duel of chosen players, by level:
+// { right: "easy", ... } -- a musical one keeps them with its music, the
+// duel itself in the state (`cpus`, there even with nobody for the
+// computer: it is what says the duel was made from a list of players).
+export const cpusOf = (state) => (state.musical ? state.musical.cpus : state.cpus) || {};
+
+// The duel itself among these players (a list as the menu's): people
+// start as in any duel, the computer's sides with their level's kit; three
+// or four have ground of their own each. `timed`: the purchase has a
+// clock (several people).
+export function createPartyDuel({ arena = 1, seed = 1, timed = false, players } = {}) {
+  const setup = partySetup(players);
+  const starts = {};
+  for (const [side, level] of Object.entries(setup.cpus)) {
+    const kit = DUEL_LEVELS[level] || DUEL_LEVELS.medium;
+    starts[side] = { money: kit.money, free: freeSkills(kit.free, seed) };
+  }
+  const state = createDuelState({ arena, seed, timed, players: setup.players, spread: true, ...starts });
+  state.cpus = setup.cpus;
+  return state;
+}
 
 // A list of players as it should be: two to four of them, each a person or
 // the computer at a level. (Anything else in it is put right: fewer than
@@ -52,7 +88,7 @@ export function partySetup(players) {
 
 // The list of players a duel was created from, back (for a rematch).
 export function partyOf(state) {
-  const cpus = (state.musical && state.musical.cpus) || {};
+  const cpus = cpusOf(state);
   return sidesOf(state).map((side) => (cpus[side] ? { kind: "cpu", level: cpus[side] } : { kind: "human" }));
 }
 
@@ -61,12 +97,14 @@ export function partyOf(state) {
 // it shopped for.
 export function cpusShop(state) {
   const done = [];
-  if (!state.musical || state.phase !== "buy") return done;
+  if (state.phase !== "buy") return done;
+  const cpus = cpusOf(state);
+  const head = (level) => (state.musical ? SHOPS_AS[level] || SHOPS_AS.medium : (DUEL_LEVELS[level] || DUEL_LEVELS.medium).head);
   for (const side of sidesOf(state)) {
-    const level = state.musical.cpus[side];
+    const level = cpus[side];
     // (A purchase may end with the last of them: the fight starts.)
     if (!level || state.phase !== "buy" || state.sides[side].ready) continue;
-    playTurn(state, side, SHOPS_AS[level] || SHOPS_AS.medium);
+    playTurn(state, side, head(level));
     done.push(side);
   }
   return done;
@@ -76,7 +114,7 @@ export function cpusShop(state) {
 // watching): { side: name } -- «Tú»; the computer by its level; any other
 // person by their place in the duel.
 export function partyNames(view, me) {
-  const cpus = (view.musical && view.musical.cpus) || {};
+  const cpus = cpusOf(view);
   // (A duel seen from a side of its own -- duelNet.js's seenFrom -- says
   // which place each side's player has in it.)
   const seats = (view.musical && view.musical.seats) || {};

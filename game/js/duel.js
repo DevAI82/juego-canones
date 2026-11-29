@@ -11,7 +11,7 @@
 // what lets tests check it, bots play thousands of duels to tune it, and
 // two computers agree on a fight by sending each other only what they
 // bought.
-import { ARENA, ZONES, arenaOf } from "./duelArenas.js";
+import { ARENA, ZONES, arenaOf, ownZones, zonesMiddle } from "./duelArenas.js";
 
 export const SIDES = ["left", "right"];
 export const otherSide = (side) => (side === "left" ? "right" : "left");
@@ -26,7 +26,20 @@ export const sidesOf = (state) => state.order || SIDES;
 // within its own army only -- who is in front, who is beside whom.
 const HOME = { third: "left", fourth: "right" };
 export const homeSide = (side) => HOME[side] || side;
-export const zoneOf = (side) => ZONES[homeSide(side)];
+// (That is the musical duels', whose armies never move. Where three or
+// four armies fight each other -- the duel itself -- each has ground of its
+// own, kept in the state: `zones`, duelArenas.js's ownZones.)
+export const zoneOf = (side, state = null) => (state && state.zones && state.zones[side]) || ZONES[homeSide(side)];
+// The way a side's army looks as a fight starts (radians): at the rival
+// across the arena, or from its own ground at the middle of them all.
+export function facingOf(side, state = null) {
+  if (state && state.zones && state.zones[side]) {
+    const z = state.zones[side];
+    const mid = zonesMiddle(state.zones);
+    return Math.atan2(mid.y - (z.y0 + z.y1) / 2, mid.x - (z.x0 + z.x1) / 2);
+  }
+  return homeSide(side) === "left" ? 0 : Math.PI;
+}
 
 export const START_MONEY = 100;
 export const UNIT_CAP = 12; // units a side
@@ -136,8 +149,9 @@ function freshSide({ money = START_MONEY, free = {} } = {}) {
 // `timed`: the purchase has a clock (two players). `left` and `right`:
 // { money, free } for a side that doesn't start as everybody does.
 // `players`: how many sides, two unless told (three or four: `third` and
-// `fourth` as `left` and `right`).
-export function createDuelState({ arena = 1, seed = 1, timed = false, players = 2, left, right, third, fourth } = {}) {
+// `fourth` as `left` and `right`). `spread`: three or four have ground of
+// their own each (state.zones) -- for armies that fight each other.
+export function createDuelState({ arena = 1, seed = 1, timed = false, players = 2, spread = false, left, right, third, fourth } = {}) {
   const count = Math.max(2, Math.min(ALL_SIDES.length, Math.floor(Number(players)) || 2));
   const state = {
     mode: "duel",
@@ -163,6 +177,7 @@ export function createDuelState({ arena = 1, seed = 1, timed = false, players = 
       state.wins[side] = 0;
       state.sides[side] = freshSide(start[side]);
     }
+    if (spread) state.zones = ownZones(state.order);
   }
   remember(state);
   return state;
@@ -220,10 +235,10 @@ export function upgradeCost(state, side, type, skill) {
 
 // ------------------------------------------------------------ placing
 
-const PLACE_GAP = 2; // px kept between a placed unit and what is beside it
+export const PLACE_GAP = 2; // px kept between a placed unit and what is beside it
 
-function insideZone(side, x, y, radius) {
-  const z = zoneOf(side);
+function insideZone(state, side, x, y, radius) {
+  const z = zoneOf(side, state);
   return x - radius >= z.x0 && x + radius <= z.x1 && y - radius >= z.y0 && y + radius <= z.y1;
 }
 
@@ -242,7 +257,7 @@ function isClear(state, side, x, y, radius, ignoreId) {
 // its zone, off the obstacles and off the side's other units (`ignoreId`:
 // the unit being moved, which doesn't block itself).
 export function canPlace(state, side, x, y, radius, ignoreId = null) {
-  return insideZone(side, x, y, radius) && isClear(state, side, x, y, radius, ignoreId);
+  return insideZone(state, side, x, y, radius) && isClear(state, side, x, y, radius, ignoreId);
 }
 
 // Where a new unit goes: the free place nearest the middle of its side's
@@ -250,7 +265,7 @@ export function canPlace(state, side, x, y, radius, ignoreId = null) {
 // it where they want it.
 const GRID = 52;
 function freePlace(state, side, radius) {
-  const z = zoneOf(side);
+  const z = zoneOf(side, state);
   const cx = (z.x0 + z.x1) / 2;
   const cy = (z.y0 + z.y1) / 2;
   const places = [];
@@ -314,7 +329,7 @@ export function moveUnit(state, side, id, x, y) {
   const unit = state.sides[side].army.find((u) => u.id === id);
   if (!unit) return refuse("unit");
   const radius = DUEL_UNITS[unit.type].radius;
-  if (!insideZone(side, x, y, radius)) return refuse("zone");
+  if (!insideZone(state, side, x, y, radius)) return refuse("zone");
   if (!isClear(state, side, x, y, radius, id)) return refuse("blocked");
   unit.x = x;
   unit.y = y;
@@ -366,8 +381,8 @@ function fightUnit(state, side, unit, index) {
     type: unit.type,
     x: unit.x,
     y: unit.y,
-    angle: homeSide(side) === "left" ? 0 : Math.PI, // where it faces; each side starts facing the other
-    aim: homeSide(side) === "left" ? 0 : Math.PI, // where its gun points
+    angle: facingOf(side, state), // where it faces; each side starts facing the other
+    aim: facingOf(side, state), // where its gun points
     hp: stats.maxHp,
     maxHp: stats.maxHp,
     speed: stats.speed,
@@ -431,9 +446,18 @@ function lineBlocked(obstacles, a, b) {
 // had unless another is clearly nearer -- otherwise two enemies at about
 // the same distance would have it turning from one to the other for ever.
 const KEEP_TARGET = 0.8;
-function pickTarget(u, units, byId) {
+// Among three or four (`order`: for each side, its rivals as it would
+// rather have them, rivalsInOrder): with rivals of two armies about as
+// near, the one of the army that comes first there. Armies that stand as
+// each other's reflection -- the computer's, bought alike -- have every
+// rival twice as near; taking the first in the list each time set two
+// armies on one and none on another (of 300 duels among four alike, the
+// corners won 34, 70, 83 and 113).
+const AS_NEAR = 1.05; // times the nearest's distance
+function pickTarget(u, units, byId, order = null) {
   let nearest = null;
   let nearestD = Infinity;
+  const ofSide = order ? new Map() : null; // each rival army's nearest unit
   for (const v of units) {
     if (!v.alive || v.side === u.side) continue;
     const d = Math.hypot(v.x - u.x, v.y - u.y);
@@ -441,10 +465,52 @@ function pickTarget(u, units, byId) {
       nearest = v;
       nearestD = d;
     }
+    if (ofSide && (!ofSide.has(v.side) || d < ofSide.get(v.side).d)) ofSide.set(v.side, { v, d });
+  }
+  if (ofSide && ofSide.size > 1) {
+    const mine = order[u.side];
+    const limit = nearestD * AS_NEAR;
+    let place = Infinity;
+    for (const [side, { v, d }] of ofSide) {
+      if (d > limit) continue;
+      const at = mine.indexOf(side);
+      if (at < place) {
+        place = at;
+        nearest = v;
+        nearestD = d;
+      }
+    }
   }
   const current = u.targetId === null ? null : byId.get(u.targetId);
   if (current && current.alive && nearestD >= KEEP_TARGET * Math.hypot(current.x - u.x, current.y - u.y)) return current;
   return nearest;
+}
+
+// For each side of a duel on ground of their own, its rivals as it would
+// rather have them when they are as near: the one whose ground is nearer
+// first -- four pair off, each with the neighbour above or below it, and
+// every army has the same fight before it --; and with their grounds as
+// far (three, at a triangle's corners), the next one round the middle of
+// them all, so that each is attacked by one.
+const AS_FAR = 0.02; // of the nearer ground's distance: two grounds are as far
+function rivalsInOrder(state) {
+  const sides = sidesOf(state);
+  const mid = zonesMiddle(state.zones);
+  const at = Object.fromEntries(sides.map((side) => [side, { x: (state.zones[side].x0 + state.zones[side].x1) / 2, y: (state.zones[side].y0 + state.zones[side].y1) / 2 }]));
+  const turn = (side) => Math.atan2(at[side].y - mid.y, at[side].x - mid.x);
+  const ring = [...sides].sort((a, b) => turn(a) - turn(b));
+  const order = {};
+  for (const side of sides) {
+    const far = (other) => Math.hypot(at[other].x - at[side].x, at[other].y - at[side].y);
+    // (One way round in a round and the other in the next: whatever one
+    // way gives a corner, the other takes back.)
+    const way = state.round % 2 === 0 ? -1 : 1;
+    const round = (other) => (way * (ring.indexOf(other) - ring.indexOf(side)) + ring.length) % ring.length;
+    order[side] = sides
+      .filter((other) => other !== side)
+      .sort((a, b) => (Math.abs(far(a) - far(b)) > AS_FAR * Math.min(far(a), far(b)) ? far(a) - far(b) : round(a) - round(b)));
+  }
+  return order;
 }
 
 // The direction (a unit vector) a unit takes towards its target: straight
@@ -546,6 +612,7 @@ function combatTick(state) {
   const units = state.units;
   const living = units.filter((u) => u.alive);
   const byId = new Map(units.map((u) => [u.id, u]));
+  const order = state.zones ? rivalsInOrder(state) : null;
 
   for (const shot of state.shots) shot.age += STEP;
   state.shots = state.shots.filter((shot) => shot.age < SHOT_SHOWN);
@@ -555,7 +622,7 @@ function combatTick(state) {
   const hits = [];
   for (const u of living) {
     u.fireTimer = Math.max(0, u.fireTimer - STEP);
-    const target = pickTarget(u, units, byId);
+    const target = pickTarget(u, units, byId, order);
     if (!target) continue;
     u.targetId = target.id;
     // What it shoots at: its target, or -- when that one is inside its
@@ -650,7 +717,17 @@ function combatTick(state) {
 
   // 4. The shots land, all together: a unit destroyed in this tick has
   // still fired its own shot.
-  for (const hit of hits) landHit(state, hit);
+  if (order) {
+    // (Among three or four a unit may be hit by two armies at once: each
+    // is paid for its part of the health there was to take, not the first
+    // in the list for all of it.)
+    const due = new Map();
+    for (const hit of hits) due.set(hit.victim, (due.get(hit.victim) || 0) + damageOn(hit.type, hit.victim.type, hit.amount));
+    const part = new Map([...due].map(([victim, total]) => [victim, total > victim.hp ? victim.hp / total : 1]));
+    for (const hit of hits) landHit(state, { ...hit, amount: hit.amount * part.get(hit.victim) });
+  } else {
+    for (const hit of hits) landHit(state, hit);
+  }
 
   // 5. The end of the fight.
   state.clock -= STEP;

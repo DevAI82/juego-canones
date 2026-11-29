@@ -112,11 +112,18 @@ export function duelHud(view, side) {
   };
 }
 
+// The score of a duel of several, a line a player -- whoever looks (`me`;
+// null: somebody only watching) first: [{ side, name, wins }].
+export function duelScores(view, me) {
+  const names = partyNames(view, me);
+  return partyOrder(view, me).map((side) => ({ side, name: names[side], wins: view.wins[side] }));
+}
+
 // What to do next, in a line.
 export function duelHint(view, side) {
   if (view.phase !== "buy") return "";
   const mine = view.sides[side];
-  if (mine.ready) return "Esperando al rival…";
+  if (mine.ready) return sidesOf(view).length > 2 ? "Esperando a los demás…" : "Esperando al rival…";
   if (mine.army.length === 0) return "Compra tu ejército en la tienda";
   if (view.musical && view.musical.quiz) return "Coloca delante a los que más aguantan y pulsa «¡Listo!»: empiezan las operaciones";
   if (view.musical) return "Coloca delante a los que más aguantan y pulsa «¡Listo!»: empieza la música";

@@ -12,9 +12,11 @@ import {
   DUEL_UNITS,
   SKILLS,
   UNIT_CAP,
-  otherSide,
-  homeSide,
+  sidesOf,
   zoneOf,
+  facingOf,
+  canPlace,
+  PLACE_GAP,
   buyUnit,
   moveUnit,
   upgradeUnit,
@@ -23,7 +25,7 @@ import {
   duelView,
   duelRandom,
 } from "./duel.js";
-import { ZONES } from "./duelArenas.js";
+import { ARENA, ZONES } from "./duelArenas.js";
 
 // money: what it starts the duel with. freeLevels: skill levels it starts
 // with. counter: how much the rival's last army weighs in what it buys
@@ -64,6 +66,12 @@ const FREE_PICKS = [
 // for duel.js's createDuelState.
 export function gradeStart(grade, seed = 0) {
   const { money, freeLevels } = gradeOf(grade);
+  return { money, free: freeSkills(freeLevels, seed) };
+}
+
+// So many free skill levels, as the computer takes them: createDuelState's
+// `free` for a side.
+export function freeSkills(freeLevels, seed = 0) {
   const free = {};
   const n = FREE_PICKS.length;
   const first = (((Math.floor(seed) || 0) % n) + n) % n;
@@ -71,7 +79,7 @@ export function gradeStart(grade, seed = 0) {
     const [type, skill] = FREE_PICKS[(first + i) % n];
     free[type] = { ...free[type], [skill]: (free[type]?.[skill] || 0) + 1 };
   }
-  return { money, free };
+  return free;
 }
 
 // ------------------------------------------------------------ what to buy
@@ -97,7 +105,8 @@ function shares(army) {
 function likings(view, side, grade, random) {
   const { counter } = grade;
   const mine = view.sides[side];
-  const rival = shares(view.sides[otherSide(side)].army);
+  // (Of several rivals, all their armies as one.)
+  const rival = shares(sidesOf(view).flatMap((other) => (other === side ? [] : view.sides[other].army)));
   const weight = {};
   for (const type of DUEL_ORDER) {
     // The dice are thrown for every unit and every grade, used or not, so
@@ -132,15 +141,37 @@ const LINE_OF = { tank: 0, soldier: 1, buggy: 1, motorcycle: 1, rocket: 2 };
 const LINE_DEPTH = [0, 70, 170]; // px behind the front of the zone
 const LINE_GAP = 8; // px between two units of a line
 
-// Where each unit of the army should stand: [{ unit, x, y }], front line
-// first.
+// Where each unit of the army should stand: [{ unit, x, y, ahead, beside
+// }], front line first. `ahead` is the way to the rivals (a unit vector)
+// and `beside` the way along a line: across the arena and down it, or --
+// on ground of its own, among three or four -- towards the middle of
+// them all, so that every army's front is as far from every other's
+// (three medium computers, the lines of two of them facing each other:
+// the third won 44 duels of 60, tools/duel/free_duels.mjs).
+const OWN_DEPTH = [0, 60, 130]; // the lines on ground of one's own, which is smaller
+const OWN_FRONT = 105; // px from its middle to its front
+const OWN_WIDE = 200; // px a line has there
 function formation(view, side) {
-  const z = zoneOf(side);
-  const back = homeSide(side) === "left" ? -1 : 1; // the way from the front to the back
-  const front = homeSide(side) === "left" ? z.x1 : z.x0;
-  const middle = (z.y0 + z.y1) / 2;
+  const z = zoneOf(side, view);
+  const own = Boolean(view.zones && view.zones[side]);
+  const turn = facingOf(side, view);
+  // (Across the arena, exactly along it: a duel of two is to the digit what it was.)
+  const ahead = own ? { x: Math.cos(turn), y: Math.sin(turn) } : { x: Math.cos(turn) < 0 ? -1 : 1, y: 0 };
+  // (On ground of its own: four stand as each other's reflection, and
+  // pair off -- with every line running clockwise two corners of the four
+  // won 55 duels of 60 among equals; three stand as each other turned
+  // round, and each goes for the next: duel.js's rivalsInOrder.)
+  const hand = own && ahead.x * ahead.y < 0 ? -1 : 1;
+  const beside = own ? { x: -ahead.y * hand, y: ahead.x * hand } : { x: 0, y: 1 };
+  const centre = { x: (z.x0 + z.x1) / 2, y: (z.y0 + z.y1) / 2 };
+  // (Across the arena `ahead` is (1, 0) or (-1, 0): the front is the edge
+  // of the zone, the lines its height.)
+  const front = own ? OWN_FRONT : (z.x1 - z.x0) / 2;
+  const room = own ? OWN_WIDE : z.y1 - z.y0;
+  const depths = own ? OWN_DEPTH : LINE_DEPTH;
   const spots = [];
-  for (let line = 0; line < LINE_DEPTH.length; line++) {
+  let pushed = 0; // px the lines behind are put back by a line that took more than one row
+  for (let line = 0; line < depths.length; line++) {
     let units = view.sides[side].army.filter((u) => LINE_OF[u.type] === line);
     if (line === 1) {
       // Motorcycles on the wings: half above the others, half below.
@@ -152,15 +183,30 @@ function formation(view, side) {
     if (units.length === 0) continue;
     const widest = Math.max(...units.map((u) => DUEL_UNITS[u.type].radius));
     const step = 2 * widest + LINE_GAP;
+    // (A line too long for its ground goes on in a row behind.)
+    const across = Math.max(1, Math.floor(room / step));
+    const rows = Math.ceil(units.length / across);
     units.forEach((unit, k) => {
       const radius = DUEL_UNITS[unit.type].radius;
+      const row = Math.floor(k / across);
+      const inRow = Math.min(across, units.length - row * across);
+      const deep = front - (radius + 4 + depths[line] + pushed + row * step);
+      // (On ground of its own a row grows from its middle, a unit to one
+      // side and the next to the other: with rivals on both hands, neither
+      // wing is the heavier.)
+      const place = k % across;
+      const fromMiddle = (place % 2 === 0 ? 1 : -1) * Math.ceil(place / 2) + (inRow % 2 === 0 ? 0.5 : 0);
+      const wide = (own ? fromMiddle : place - (inRow - 1) / 2) * step;
       spots.push({
         unit,
-        x: front + back * (radius + 4 + LINE_DEPTH[line]),
-        y: middle + (k - (units.length - 1) / 2) * step,
-        back,
+        x: centre.x + ahead.x * deep + beside.x * wide,
+        y: centre.y + ahead.y * deep + beside.y * wide,
+        ahead,
+        // (A place taken: to one side first for a unit, to the other for the next.)
+        beside: own && k % 2 === 1 ? { x: -beside.x, y: -beside.y } : beside,
       });
     });
+    pushed += (rows - 1) * step;
   }
   return spots;
 }
@@ -172,6 +218,70 @@ for (const dx of [0, 14, 28, 40]) {
   for (const dy of [0, 14, -14, 28, -28, 42, -42, 56, -56, 70, -70]) NEARBY.push({ dx, dy });
 }
 NEARBY.sort((a, b) => Math.abs(a.dx) + Math.abs(a.dy) - (Math.abs(b.dx) + Math.abs(b.dy)));
+
+// Places further and further from a spot, in steps, every way: for ground
+// too crowded for a unit to stand near its own.
+const ANYWHERE = [];
+for (let dx = -299; dx <= 299; dx += 13) {
+  for (let dy = -299; dy <= 299; dy += 13) ANYWHERE.push({ dx, dy });
+}
+ANYWHERE.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy) || a.dx - b.dx || a.dy - b.dy);
+
+// The formation on ground of its own (among three or four). Where each
+// unit ends up is worked out first, from the ground alone -- its spot, or
+// the nearest place to it off the obstacles and off the units already
+// given theirs -- and only then are the units taken there: an army's
+// formation is then the same wherever its units were when it began, and
+// armies bought alike stand as each other's reflection. (A unit is bought
+// on the free place nearest its ground's middle, which isn't the same
+// place in every corner; giving way to whoever hadn't moved yet put
+// formations up to 99 px off their reflection, and the lower corners of
+// four alike won 186 duels of 300.)
+function arrange(view, side, actions) {
+  const mine = view.sides[side];
+  const bare = { ...view, sides: { ...view.sides, [side]: { ...mine, army: [] } } }; // the ground with nobody on it
+  const clearOf = (others, x, y, r) => others.every((f) => Math.hypot(f.x - x, f.y - y) >= f.r + r + PLACE_GAP);
+  const finals = [];
+  for (const spot of formation(view, side)) {
+    const r = DUEL_UNITS[spot.unit.type].radius;
+    // (Near its spot as ever; on crowded ground, the nearest place there is.)
+    for (const { dx, dy } of [...NEARBY, ...ANYWHERE]) {
+      const x = spot.x - spot.ahead.x * dx + spot.beside.x * dy;
+      const y = spot.y - spot.ahead.y * dx + spot.beside.y * dy;
+      if (!canPlace(bare, side, x, y, r) || !clearOf(finals, x, y, r)) continue;
+      finals.push({ unit: spot.unit, x, y, r });
+      break;
+    }
+  }
+  const take = (unit, x, y) => {
+    if (Math.hypot(unit.x - x, unit.y - y) < 1e-9) return true;
+    if (!moveUnit(view, side, unit.id, x, y).ok) return false;
+    actions.push({ type: "place", index: mine.army.indexOf(unit), x, y });
+    return true;
+  };
+  // A unit's place may be taken by others that haven't moved yet: they
+  // step aside first -- to where they are in the way of nobody still to
+  // come if there is room, or else just off this one's place.
+  const z = view.zones[side];
+  const stepAside = (unit, r, keepOff) => {
+    for (let x = z.x0 + r; x <= z.x1 - r; x += 13) {
+      for (let y = z.y0 + r; y <= z.y1 - r; y += 13) {
+        if (clearOf(keepOff, x, y, r) && Math.hypot(unit.x - x, unit.y - y) >= 1 && take(unit, x, y)) return true;
+      }
+    }
+    return false;
+  };
+  finals.forEach((f, i) => {
+    if (take(f.unit, f.x, f.y)) return;
+    for (const other of mine.army) {
+      if (other === f.unit) continue;
+      const r = DUEL_UNITS[other.type].radius;
+      if (Math.hypot(other.x - f.x, other.y - f.y) >= r + f.r + PLACE_GAP) continue;
+      if (!stepAside(other, r, finals.slice(i))) stepAside(other, r, [f]);
+    }
+    take(f.unit, f.x, f.y);
+  });
+}
 
 // ------------------------------------------------------------ a turn
 
@@ -236,14 +346,16 @@ export function planTurn(view, side, grade, random) {
 
   // The formation. A unit's place may still be taken by one that hasn't
   // moved yet, so the list is gone through a few times.
-  if (g.formation) {
+  if (g.formation && view.zones && view.zones[side]) arrange(view, side, actions);
+  else if (g.formation) {
     let pending = formation(view, side);
     for (let pass = 0; pass < 4 && pending.length > 0; pass++) {
       const later = [];
       for (const spot of pending) {
         const placed = NEARBY.some(({ dx, dy }) => {
-          const x = spot.x + spot.back * dx;
-          const y = spot.y + dy;
+          // (dx: backwards; dy: along the line.)
+          const x = spot.x - spot.ahead.x * dx + spot.beside.x * dy;
+          const y = spot.y - spot.ahead.y * dx + spot.beside.y * dy;
           if (!moveUnit(view, side, spot.unit.id, x, y).ok) return false;
           actions.push({ type: "place", index: mine.army.indexOf(spot.unit), x, y });
           return true;

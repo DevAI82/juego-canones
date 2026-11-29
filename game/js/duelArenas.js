@@ -18,6 +18,42 @@ export const ZONES = {
   right: { x0: mirrorX(LEFT_ZONE.x1), x1: mirrorX(LEFT_ZONE.x0), y0: LEFT_ZONE.y0, y1: LEFT_ZONE.y1 },
 };
 
+// Three or four armies that fight each other (the user's, 2026-11-29: the
+// duel itself for up to four, everybody against everybody) need ground of
+// their own, as far from one another: four have the corners of a square
+// about the arena's middle, each with two neighbours as near; three, the
+// corners of a triangle of equal sides. Every arena's obstacles are the
+// same seen from either end and from top or bottom, so no corner is better
+// ground than another. { side: zone } for these sides in their order; null
+// for two, who keep the arena's two halves.
+const OWN = { w: 300, h: 240, gap: 170 }; // a zone's size, and what is left between two
+export function ownZones(order) {
+  if (!Array.isArray(order) || order.length < 3) return null;
+  const midX = ARENA.width / 2;
+  const midY = ARENA.height / 2;
+  const box = (x0, y0) => ({ x0, x1: x0 + OWN.w, y0, y1: y0 + OWN.h });
+  const west = midX - OWN.gap / 2 - OWN.w;
+  const east = midX + OWN.gap / 2;
+  const north = midY - OWN.gap / 2 - OWN.h;
+  const south = midY + OWN.gap / 2;
+  const places =
+    order.length === 3
+      ? [box(west, south), box(east, south), box(midX - OWN.w / 2, north)]
+      : [box(west, north), box(east, north), box(west, south), box(east, south)];
+  return Object.fromEntries(order.map((side, i) => [side, places[i]]));
+}
+
+// The middle of these zones ({ side: zone }): what armies on ground of
+// their own look at -- the arena's middle for four, the triangle's for
+// three.
+export function zonesMiddle(zones) {
+  const list = Object.values(zones);
+  return {
+    x: list.reduce((sum, z) => sum + (z.x0 + z.x1) / 2, 0) / list.length,
+    y: list.reduce((sum, z) => sum + (z.y0 + z.y1) / 2, 0) / list.length,
+  };
+}
+
 // Obstacles are circles ({ x, y, r }): they stop units and shots, so they
 // are cover. An arena is written as what stands on the middle line plus
 // its left half; the right half is the left one mirrored, so that neither
