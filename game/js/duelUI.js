@@ -9,7 +9,7 @@
 import { DUEL_ORDER, DUEL_UNITS, DUEL_UPGRADES, SKILLS, UNIT_CAP, ROUNDS_TO_WIN, otherSide, upgradeCost, sidesOf, teamsOf, alliesOf } from "./duel.js";
 import { partyNames, partyOrder, teamName } from "./duelParty.js";
 import { DUEL_ARENAS, arenaOf } from "./duelArenas.js";
-import { LEAGUES, WINS_TO_PROMOTE, pointsFree, xpProgress } from "./duelProfile.js";
+import { LEAGUES, WINS_TO_PROMOTE, pointsFree, xpProgress, rivalsXp } from "./duelProfile.js";
 import { UNIT_NAMES, SKILL_NAMES } from "./attackUI.js";
 
 const UNIT_ICON = {
@@ -457,7 +457,9 @@ export function renderDuelLobby(container, profile, handlers, { versus = false, 
     btn.addEventListener("click", () => handlers.onRivals && handlers.onRivals(n));
     many.appendChild(btn);
   }
-  many.appendChild(el("span", "duel-rivals-note", rivals > 1 ? `Todos contra todos: tú y ${rivals} máquinas de la liga. Cuenta para tu liga` : "Uno contra uno"));
+  many.appendChild(el("span", "duel-rivals-note", rivals > 1
+        ? `Todos contra todos: tú y ${rivals} máquinas de la liga. Cuenta para tu liga y da ×${String(rivalsXp(rivals)).replace(".", ",")} de experiencia`
+        : "Uno contra uno"));
   container.append(head, many, el("div", "menu-subtitle", "Elige arena"), arenas);
 
   // The skill points, once there is one to give.

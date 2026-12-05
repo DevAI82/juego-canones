@@ -13,6 +13,7 @@ import {
   removePoint,
   startOf,
   recordDuel,
+  rivalsXp,
   cleanProfile,
   loadProfile,
   saveProfile,
@@ -217,4 +218,26 @@ test("a saved profile with silly values is put right", () => {
   // A champion is of the top league only.
   assert.equal(cleanProfile({ league: 3, champion: true }).champion, false);
   assert.equal(cleanProfile({ league: 5, champion: true }).champion, true);
+});
+
+// (The user's, 2026-12-05: "the more rivals there are, the more experience you earn".)
+test("the league's duel against more rivals at once gives more experience: half as much again against two, twice against three", () => {
+  assert.equal(rivalsXp(1), 1);
+  assert.equal(rivalsXp(2), 1.5);
+  assert.equal(rivalsXp(3), 2);
+  assert.equal(rivalsXp(), 1);
+  assert.equal(rivalsXp(9), 2);
+  assert.equal(rivalsXp("x"), 1);
+  const gain = (rivals, arena = 1) => recordDuel(freshProfile(), { arena, won: false, xp: 200, rival: "computer", rivals }).gained.xp;
+  assert.equal(gain(undefined), 200, "against one, as ever");
+  assert.equal(gain(1), 200);
+  assert.equal(gain(2), 300);
+  assert.equal(gain(3), 400);
+  // On top of the league's own factor, and into the profile.
+  const one = recordDuel(freshProfile(), { arena: 3, won: true, xp: 200, rival: "computer" });
+  const three = recordDuel(freshProfile(), { arena: 3, won: true, xp: 200, rival: "computer", rivals: 3 });
+  assert.equal(three.gained.xp, 2 * one.gained.xp);
+  assert.equal(three.profile.xp, three.gained.xp);
+  // A victory is still one victory for the league.
+  assert.equal(three.profile.wins, 1);
 });

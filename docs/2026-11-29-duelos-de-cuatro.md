@@ -145,3 +145,9 @@ Decisiones mías:
 | Solo contra máquinas; entre personas sigue sin contar. | Como estaba. | — |
 
 Comprobado: 652 pruebas; en el navegador, la rotación de las ocho canciones (sin sonido), el botón en partida y en el menú, y un duelo de liga contra tres máquinas hasta el resultado, con el perfil sumando experiencia y victoria. Sin comprobar: cómo suenan las canciones una tras otra (volumen), y lo difícil que es de verdad la liga contra tres.
+
+### Más experiencia cuantos más rivales (2026-12-05, noche)
+
+> «Quiero que cuantos más rivales hay más experiencia ganas.»
+
+En la Liga, la experiencia del duelo se multiplica por los rivales a la vez: **×1 contra uno, ×1,5 contra dos, ×2 contra tres** (`duelProfile.js`'s `rivalsXp`, además del factor de la liga). La pantalla de la Liga lo dice al elegir rivales y el resultado lo muestra («+190 (×2 por 3 rivales)»). Las cifras son mías, sin haber jugado una carrera con ellas; una victoria sigue contando como una para ascender. Comprobado en el navegador: 95 de experiencia en bruto contra tres dieron 190.

@@ -31,7 +31,7 @@ import {
 } from "./duel.js";
 import { arenaOf } from "./duelArenas.js";
 import { gradeStart, playTurn } from "./duelAI.js";
-import { loadProfile, saveProfile, startOf, recordDuel, assignPoint } from "./duelProfile.js";
+import { loadProfile, saveProfile, startOf, recordDuel, assignPoint, rivalsXp } from "./duelProfile.js";
 import {
   mountDuelShop,
   updateDuelShop,
@@ -442,6 +442,10 @@ export function createDuelScreen({
     }
   }
 
+  // How many of the league's computers a duel is against at once (1: the
+  // duel of two, or one that isn't the league's).
+  const leagueOf = (d) => (d.league ? sidesOf(d).length - 1 : 1);
+
   function finish() {
     if (recorded) return;
     recorded = true;
@@ -460,7 +464,8 @@ export function createDuelScreen({
     }
     // (Neither a musical duel nor one among chosen players counts for the profile.)
     if (!counted && !d.musical && !d.cpus) {
-      const outcome = recordDuel(mine, { arena: d.arena, won: d.winner === side, xp: d.sides[side].xp, rival });
+      // (The league's duel against several at once: more experience, duelProfile.js.)
+      const outcome = recordDuel(mine, { arena: d.arena, won: d.winner === side, xp: d.sides[side].xp, rival, rivals: leagueOf(d) });
       mine = outcome.profile;
       gained = outcome.gained;
       saveProfile(mine, storage);
@@ -473,6 +478,11 @@ export function createDuelScreen({
     profile = mine;
     const ask = remote && remote.ask;
     const result = duelResult(d, side, gained, mine, rival);
+    if (leagueOf(d) > 1) {
+      // (Why this duel's experience is what it is.)
+      const row = result.rows.find((r) => r[0] === "Experiencia");
+      if (row) row[1] = `${row[1]}  (×${String(rivalsXp(leagueOf(d))).replace(".", ",")} por ${leagueOf(d)} rivales)`;
+    }
     const math = Boolean(d.musical && d.musical.quiz);
     if (math) {
       // A Duelo Matemático's result: what each did in the whole duel.

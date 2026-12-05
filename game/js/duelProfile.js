@@ -114,13 +114,25 @@ export function startOf(profile) {
   return { money: START_MONEY + MONEY_PER_LEVEL * (profile.level - 1), free: copyPoints(profile.points) };
 }
 
+// What a duel's experience is multiplied by for the rivals it was fought
+// against at once (the user's, 2026-12-05: "the more rivals there are,
+// the more experience you earn"): half as much again against two, twice
+// against three. (First figures: nobody has played a career with them.)
+const RIVALS_XP = [1, 1.5, 2];
+export function rivalsXp(rivals = 1) {
+  const n = Math.floor(Number(rivals)) || 1;
+  return RIVALS_XP[Math.max(1, Math.min(RIVALS_XP.length, n)) - 1];
+}
+
 // The profile after a duel. arena: 1 to 5, where it was fought. xp: the
 // prices of the enemy units this player destroyed (duel.js's side.xp).
 // rival: "computer" or "player" -- only duels against the computer, in the
-// highest league reached, count for the league. Returns the new profile
+// highest league reached, count for the league. rivals: how many of the
+// league's computers it was against at once (one unless told): the more,
+// the more the experience is worth (rivalsXp). Returns the new profile
 // and what the duel brought: { xp, levels, promoted, champion }.
-export function recordDuel(profile, { arena, won, xp, rival }) {
-  const gainedXp = Math.round(Math.max(0, xp) * leagueFactor(arena));
+export function recordDuel(profile, { arena, won, xp, rival, rivals = 1 }) {
+  const gainedXp = Math.round(Math.max(0, xp) * leagueFactor(arena) * rivalsXp(rivals));
   const next = { ...profile, points: copyPoints(profile.points) };
   next.xp = profile.xp + gainedXp;
   next.level = levelFor(next.xp);
