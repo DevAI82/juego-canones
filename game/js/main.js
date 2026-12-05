@@ -2403,6 +2403,9 @@ async function startNewGame(
 async function joinSide(side) {
   const result = await askServer({ type: "join", side });
   if (!result.ok) return showToast("Ese bando ya lo juega otro");
+  // The side is this tab's from now, not from the server's next news: until
+  // then checkSeat would open «Unirse a la partida» again over the game.
+  net = { ...net, you: side };
   enterGame();
 }
 
@@ -5095,6 +5098,13 @@ function loop(now) {
     // own drawing, its own panels. It stands still behind a menu. One the
     // home server holds comes as its news do, whoever started it.
     if (!duelPanels) showDuelPanels();
+    else if (!menu.isOpen() && !state.musical && attackShopEl.classList.contains("hidden")) {
+      // The main menu hides the shop behind it (resizeGame), and the seat
+      // screen is the main menu's: it closes by itself once the side is
+      // this tab's (checkSeat), and the shop comes back with the board.
+      attackShopEl.classList.remove("hidden");
+      resizeGame();
+    }
     if (netDuel()) checkSeat();
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     duel().frame(dt, {
