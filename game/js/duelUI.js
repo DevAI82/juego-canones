@@ -405,7 +405,9 @@ export function updateDuelUnitPanel(container, view, side, unit) {
 // and onReset() are called for the player's clicks; the screen is drawn
 // again by calling this again. `versus`: for a duel against another player
 // at home -- the five arenas, all open, and no profile: both start alike.
-export function renderDuelLobby(container, profile, handlers, { versus = false } = {}) {
+// `rivals`: how many of the league's computers the duel will be against
+// (handlers.onRivals(n) changes it).
+export function renderDuelLobby(container, profile, handlers, { versus = false, rivals = 1 } = {}) {
   const info = lobbyInfo(profile);
   container.innerHTML = "";
   if (versus) {
@@ -446,7 +448,17 @@ export function renderDuelLobby(container, profile, handlers, { versus = false }
     btn.addEventListener("click", () => handlers.onStart(arena.id));
     arenas.appendChild(btn);
   }
-  container.append(head, el("div", "menu-subtitle", "Elige arena"), arenas);
+  // Against how many: the league's duel, one against one, or against two
+  // or three of its computers at once.
+  const many = el("div", "duel-rivals");
+  many.appendChild(el("span", "party-label", "Rivales"));
+  for (const n of [1, 2, 3]) {
+    const btn = el("button", `party-btn${n === rivals ? " active" : ""}`, String(n));
+    btn.addEventListener("click", () => handlers.onRivals && handlers.onRivals(n));
+    many.appendChild(btn);
+  }
+  many.appendChild(el("span", "duel-rivals-note", rivals > 1 ? `Todos contra todos: tú y ${rivals} máquinas de la liga. Cuenta para tu liga` : "Uno contra uno"));
+  container.append(head, many, el("div", "menu-subtitle", "Elige arena"), arenas);
 
   // The skill points, once there is one to give.
   if (info.level > 1) {

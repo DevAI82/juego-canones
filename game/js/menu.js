@@ -256,13 +256,14 @@ export function createMenu(root, handlers) {
   // A duel is never saved, so it takes no saved game's place: only a game
   // under way is asked about. One against another player is the house's
   // game, as any other at home.
-  async function chooseDuel(arena) {
+  // (extra: how the league's lobby wants it -- against how many.)
+  async function chooseDuel(arena, extra = {}) {
     if (duelVersus) {
       if (!(await confirm("Esto empezará una partida nueva para todos los jugadores. ¿Seguir?"))) return;
       return handlers.onNewGame(arena, { mode: "duelNet" });
     }
     if (handlers.hasGame() && !(await confirm("Dejarás la partida en curso. ¿Empezar el duelo?"))) return;
-    handlers.onNewGame(arena, { mode: "duel" });
+    handlers.onNewGame(arena, { mode: "duel", ...extra });
   }
 
   // Who plays a musical duel or a Duelo Matemático (the user's,

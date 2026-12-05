@@ -11,7 +11,7 @@
 // called on screen. No page, and no duel of its own: duelRhythm.js has the
 // rules, duelScreen.js and host.js run them.
 import { ALL_SIDES, sidesOf, teamsOf, createDuelState } from "./duel.js";
-import { playTurn, freeSkills } from "./duelAI.js";
+import { playTurn, freeSkills, gradeStart } from "./duelAI.js";
 import { CPU_LEVELS } from "./duelRhythm.js";
 
 export const LEVEL_NAMES = { easy: "fácil", medium: "medio", hard: "difícil" };
@@ -59,6 +59,45 @@ export function createPartyDuel({ arena = 1, seed = 1, timed = false, players, t
   const colors = partyColors(soundParty(players));
   state.colors = Object.fromEntries(sidesOf(state).map((side, i) => [side, colors[i]]));
   return state;
+}
+
+// The league's duel -- the one against the computer of the player's
+// league, that counts for the profile -- against up to three of them at
+// once, everybody against everybody (the user's, 2026-12-05: "the
+// four-player option with a league mode too"). `me`: what the player
+// starts with (the profile's: duelProfile.js's startOf); `grade`: the
+// league's computer (duelAI.js). Against one it is the duel it always
+// was, to the letter; against more the state says so (`league`: the
+// grade), each side has ground of its own, and each rival took its free
+// levels its own way.
+export function createLeagueDuel({ arena = 1, seed = 1, me, grade = 1, rivals = 1 } = {}) {
+  const n = Math.max(1, Math.min(ALL_SIDES.length - 1, Math.floor(Number(rivals)) || 1));
+  if (n === 1) return createDuelState({ arena, seed, left: me, right: gradeStart(grade, seed) });
+  const state = createDuelState({
+    arena,
+    seed,
+    players: n + 1,
+    spread: true,
+    left: me,
+    right: gradeStart(grade, seed),
+    third: gradeStart(grade, seed + 3),
+    fourth: gradeStart(grade, seed + 5),
+  });
+  state.league = grade;
+  return state;
+}
+
+// The league's computers shop, each for its own side, and say they are
+// ready (as cpusShop, for a duel of chosen players). Returns the sides.
+export function leagueShop(state) {
+  const done = [];
+  if (!state.league) return done;
+  for (const side of sidesOf(state).slice(1)) {
+    if (state.phase !== "buy" || state.sides[side].ready) continue;
+    playTurn(state, side, state.league);
+    done.push(side);
+  }
+  return done;
 }
 
 // A colour each player (the user's, 2026-12-05: "that you can choose each
@@ -156,6 +195,7 @@ export function partyNames(view, me) {
   const names = {};
   sidesOf(view).forEach((side, i) => {
     if (side === me) names[side] = "Tú";
+    else if (view.league) names[side] = `Rival ${i}`; // (the league's computers: the sides after the player's)
     else if (cpus[side]) names[side] = `CPU ${LEVEL_NAMES[cpus[side]] || LEVEL_NAMES.medium}`;
     else names[side] = `Jugador ${seats[side] || i + 1}`;
   });

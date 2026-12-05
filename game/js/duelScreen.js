@@ -66,7 +66,7 @@ import { createDuelMusicStage } from "./duelMusicStage.js";
 import { drawSong } from "./duelSongs.js";
 import { createNetFight, createOnce, mirrored, seenFrom } from "./duelNet.js";
 import { drawQuiz, drawQuizShared, drawQuizStats, quizLaneAt, quizSharedLaneAt, quizStatTable, SHARED_KEYS } from "./duelQuizDraw.js";
-import { partySetup, partyOf, partyNames, partyOrder, humanFirst, humansFirst, cpusShop, createPartyDuel } from "./duelParty.js";
+import { partySetup, partyOf, partyNames, partyOrder, humanFirst, humansFirst, cpusShop, createPartyDuel, createLeagueDuel, leagueShop } from "./duelParty.js";
 import { drawPartyHud, drawPartyTags } from "./duelPartyDraw.js";
 
 // Against the computer the player is always the left-hand side.
@@ -132,6 +132,9 @@ export function createDuelScreen({
   // me: the side this browser's player has in it (the left one, shown on
   // the left: in a duel of several the person is put first, duelParty.js).
   let me = PLAYER;
+  // How many of its computers the league's duel is against: chosen in its
+  // lobby, kept for the next one.
+  let leagueRivals = 1;
   // locals: the two sides that share this keyboard, in a Duelo Matemático
   // of two people on one device (null otherwise). They shop one after the
   // other -- `me` is whoever's turn it is -- and fight side by side.
@@ -255,7 +258,9 @@ export function createDuelScreen({
   // everybody, the computer at the level chosen; any arena, no league.)
   // (teams: four of them, two against two -- the list as it comes, for
   // its order says who is with whom.)
-  function start(arenaId, { musical = false, math = false, players = null, shared = false, teams = false } = {}) {
+  // (rivals: how many of the league's computers the league's duel is
+  // against -- one, or two or three at once, everybody against everybody.)
+  function start(arenaId, { musical = false, math = false, players = null, shared = false, teams = false, rivals = leagueRivals } = {}) {
     musical = musical || math;
     const several = !musical && Array.isArray(players);
     remote = null;
@@ -280,13 +285,14 @@ export function createDuelScreen({
       // (This browser's player: the first person in it, wherever they are.)
       me = partySetup(list).humans[0] || PLAYER;
     } else {
-      state = createDuelState({ arena, seed, left: startOf(profile), right: gradeStart(grade, seed) });
+      state = createLeagueDuel({ arena, seed, me: startOf(profile), grade, rivals });
     }
     state.paused = false;
     forget();
     picturesOf(arena);
     // The computer shops first, and waits.
     if (musical || several) cpusShop(state);
+    else if (state.league) leagueShop(state);
     else playTurn(state, RIVAL, grade);
     return state;
   }
@@ -398,6 +404,7 @@ export function createDuelScreen({
         if (lastPhase === "over") forget(); // a rematch (on the home network)
         if (!remote) {
           if (state.musical || state.cpus) cpusShop(state);
+          else if (state.league) leagueShop(state);
           else playTurn(state, RIVAL, grade);
         }
         if (d.round > 1) showToast(`Asalto ${d.round}`);
@@ -506,7 +513,7 @@ export function createDuelScreen({
     }
     showDuelResult(resultEl, result, {
       onRematch: () =>
-        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical || d.cpus ? partyOf(d) : null, shared: Boolean(!remote && locals), teams: Boolean(d.teams) }),
+        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical || d.cpus ? partyOf(d) : null, shared: Boolean(!remote && locals), teams: Boolean(d.teams), rivals: d.league ? sidesOf(d).length - 1 : 1 }),
       onExit,
     });
   }
@@ -939,7 +946,11 @@ export function createDuelScreen({
       el,
       now,
       {
-        onStart: startDuel,
+        onStart: (arenaId) => startDuel(arenaId, versus ? {} : { rivals: leagueRivals }),
+        onRivals(n) {
+          leagueRivals = n;
+          again();
+        },
         onAssign(type, skill) {
           const result = assignPoint(now, type, skill);
           if (!result.ok) return;
@@ -951,7 +962,7 @@ export function createDuelScreen({
           again();
         },
       },
-      { versus },
+      { versus, rivals: leagueRivals },
     );
   }
 

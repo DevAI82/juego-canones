@@ -21,8 +21,8 @@ import {
   duelView,
 } from "./duel.js";
 import { ARENA, ZONES, DUEL_ARENAS, ownZones } from "./duelArenas.js";
-import { playTurn } from "./duelAI.js";
-import { createPartyDuel, cpusShop, cpusOf, partyOf, partyNames, DUEL_LEVELS } from "./duelParty.js";
+import { playTurn, gradeStart, DUEL_GRADES } from "./duelAI.js";
+import { createPartyDuel, cpusShop, cpusOf, partyOf, partyNames, DUEL_LEVELS, createLeagueDuel, leagueShop } from "./duelParty.js";
 import { duelHint, duelScores } from "./duelUI.js";
 
 const human = { kind: "human" };
@@ -342,4 +342,57 @@ test("four computers with the same army stand as each other's reflection, in eve
       for (const u of armies.left) assert.ok(u.x > z.x0 && u.x < z.x1 && u.y > z.y0 && u.y < z.y1);
     }
   }
+});
+
+// (The user's, 2026-12-05: "I want the four-player option to have a league
+// mode too" -- the league's duel, the one that counts for the profile,
+// against up to three of the league's computers at once.)
+test("the league's duel against one rival is the duel it always was", () => {
+  const mine = { money: 120, free: { tank: { armor: 1 } } };
+  const s = createLeagueDuel({ arena: 2, seed: 9, me: mine, grade: 2, rivals: 1 });
+  assert.deepEqual(s, createDuelState({ arena: 2, seed: 9, left: mine, right: gradeStart(2, 9) }));
+  assert.equal(s.league, undefined);
+  assert.equal(s.zones, undefined);
+  // Nonsense for a number of rivals: one.
+  assert.deepEqual(createLeagueDuel({ arena: 2, seed: 9, me: mine, grade: 2, rivals: "x" }), s);
+});
+
+test("the league's duel against two or three: everybody against everybody, the player with their profile, each rival with the league's grade", () => {
+  const mine = { money: 120, free: { tank: { armor: 1 } } };
+  for (const rivals of [2, 3]) {
+    const s = createLeagueDuel({ arena: 3, seed: 5, me: mine, grade: 3, rivals });
+    assert.equal(sidesOf(s).length, rivals + 1);
+    assert.equal(s.league, 3);
+    assert.equal(s.cpus, undefined, "it counts for the profile: not a duel of chosen players");
+    assert.equal(s.teams, undefined);
+    assert.deepEqual(Object.keys(s.zones), sidesOf(s));
+    assert.equal(s.sides.left.money, 120);
+    assert.equal(s.sides.left.upgrades.tank.armor, 1);
+    for (const side of sidesOf(s).slice(1)) assert.equal(s.sides[side].money, DUEL_GRADES[2].money);
+    // Its rivals aren't one computer three times: each took its free levels its own way.
+    if (rivals === 3) assert.notDeepEqual(s.sides.right.upgrades, s.sides.third.upgrades);
+    assert.deepEqual(Object.values(partyNames(s, "left")), ["Tú", ...sidesOf(s).slice(1).map((_, i) => `Rival ${i + 1}`)]);
+    // The computers shop, each purchase; the player's side is theirs.
+    assert.deepEqual(leagueShop(s), sidesOf(s).slice(1));
+    assert.equal(s.sides.left.ready, false);
+    for (const side of sidesOf(s).slice(1)) assert.ok(s.sides[side].ready && s.sides[side].army.length > 0);
+    assert.deepEqual(leagueShop(s), []);
+  }
+  // More than three is three.
+  assert.equal(sidesOf(createLeagueDuel({ arena: 1, seed: 1, me: mine, grade: 1, rivals: 9 })).length, 4);
+});
+
+test("a league duel of four is played to its end, and says what its player earned", () => {
+  const s = createLeagueDuel({ arena: 1, seed: 21, me: { money: 400 }, grade: 1, rivals: 3 });
+  for (let guard = 0; guard < 2e6 && s.phase !== "over"; guard++) {
+    if (s.phase === "buy") {
+      leagueShop(s);
+      if (!s.sides.left.ready) playTurn(s, "left", 5); // (the player, played by the computer's best head)
+    }
+    stepDuel(s, STEP);
+  }
+  assert.equal(s.phase, "over");
+  assert.ok(sidesOf(s).includes(s.winner));
+  assert.equal(s.wins[s.winner], 3);
+  assert.ok(s.sides.left.xp > 0, "experience for what it destroyed");
 });

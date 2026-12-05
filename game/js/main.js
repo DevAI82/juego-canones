@@ -2345,7 +2345,7 @@ const GAME_IN_PROGRESS = "Hay una partida uno contra otro en marcha: solo sus do
 // fights are played on the keyboard, to music).
 async function startNewGame(
   level,
-  { mode = "defense", difficulty = "normal", side = "defense", money = "normal", submode = "campaign", musical = false, math = false, players = null, shared = false, teams = false } = {},
+  { mode = "defense", difficulty = "normal", side = "defense", money = "normal", submode = "campaign", musical = false, math = false, players = null, shared = false, teams = false, rivals } = {},
 ) {
   if (mode === "duelNet") {
     // A duel against another player: the home server's game from now on
@@ -2379,7 +2379,8 @@ async function startNewGame(
   } else if (mode === "duel") {
     // `level` is the arena (duelArenas.js); against the computer.
     localDuel = true;
-    state = duel().start(level, { musical, math, players, shared, teams });
+    // (rivals: the league's duel against that many of its computers.)
+    state = duel().start(level, { musical, math, players, shared, teams, ...(rivals ? { rivals } : {}) });
   } else if (mode === "attack") {
     state = createAttackState(level, difficulty);
   } else if (mode === "versus") {

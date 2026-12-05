@@ -832,3 +832,14 @@
   color: #cfe6ff;
   text-align: center;
 }
+
+/* The league's lobby: against how many of its computers. */
+.duel-rivals {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+.duel-rivals-note { color: #9fd8e6; font-size: 13px; margin-left: 6px; }

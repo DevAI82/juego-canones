@@ -114,3 +114,34 @@ El todos contra todos ya estaba (§6). Lo nuevo, hecho y probado en el navegador
 | La CPU compra contra lo que presentó el otro equipo; no se coordina con su aliado. | Lo sencillo. | — |
 
 Comprobado: 646 pruebas (entre ellas un duelo por equipos entero en el servidor, con revancha); en el navegador, un 2 contra 2 de una persona y tres CPU con colores cambiados, hasta la victoria y hasta la derrota. Sin comprobar: dos personas aliadas en dos aparatos de verdad, y el equilibrio (un aliado CPU difícil pesa mucho).
+
+## 8. La música del juego, y la Liga contra varias máquinas (2026-12-05, tarde)
+
+> «Añade un botón rápido de silencio para apagar la música y añade al juego las músicas del duelo musical para que no siempre suene la misma melodía.» · «Quiero que también tenga un modo liga la opción de 4 jugadores.»
+
+### Música
+
+- La música de fondo ya no es una sola en bucle: son **ocho** (la de siempre y las siete canciones del duelo musical), una detrás de otra en orden barajado, sin repetir hasta que han sonado todas y nunca la misma dos veces seguidas (`js/playlist.js`, `js/audio.js`).
+- **Botón ♪** junto al del altavoz: apaga y enciende **solo la música** (los efectos siguen). Es el mismo interruptor de Ajustes, así que se recuerda, y también calla las canciones del duelo musical. Apagado sale tachado en rojo. Se ve también sobre los menús (arriba a la derecha), que es donde antes se oye la música.
+- El 🔊 sigue silenciando todo a la vez.
+- Con un botón más, el marcador de un duelo de cuatro quedaba debajo de los botones: ahora se coloca entre el texto de la izquierda y los botones, y se encoge si no cabe (`duelUI.js`'s `scoreRowPlace`).
+
+Decisiones mías: mismo volumen para todas (no puedo oírlas: puede que alguna del duelo suene más fuerte que la original); no hay botón de «siguiente canción».
+
+### Liga contra dos o tres máquinas
+
+Lo entendí así: que el duelo de **Liga** (el que cuenta para tu perfil) se pueda jugar también con hasta cuatro ejércitos. En la pantalla de la Liga hay una fila **Rivales: 1 · 2 · 3**:
+
+- **1**: el duelo de liga de siempre, sin cambio alguno.
+- **2 o 3**: todos contra todos, tú con tu perfil (dinero y puntos de habilidad) contra dos o tres máquinas del grado de esa liga, cada uno en su zona. **Cuenta para la liga**: experiencia por lo destruido, victoria de liga si ganas el duelo, ascenso con las mismas victorias.
+
+Decisiones mías:
+
+| Decisión | Por qué | Si no es lo que se quería |
+|---|---|---|
+| «Modo liga» = la Liga del perfil contra varias máquinas, no un torneo con tabla entre los cuatro jugadores. | Es lo que se llama «Liga» en el juego. | Si era un torneo con clasificación entre jugadores, es otra cosa por hacer. |
+| Ganar un duelo a cuatro vale lo mismo que uno a dos para ascender, aunque es más difícil (y da más experiencia: hay más que destruir). | No inventar otra cuenta sin haberlo jugado. | Que valga más, o que baste quedar segundo. |
+| Solo todos contra todos, no por equipos. | En liga un aliado máquina ganaría por uno. | — |
+| Solo contra máquinas; entre personas sigue sin contar. | Como estaba. | — |
+
+Comprobado: 652 pruebas; en el navegador, la rotación de las ocho canciones (sin sonido), el botón en partida y en el menú, y un duelo de liga contra tres máquinas hasta el resultado, con el perfil sumando experiencia y victoria. Sin comprobar: cómo suenan las canciones una tras otra (volumen), y lo difícil que es de verdad la liga contra tres.
