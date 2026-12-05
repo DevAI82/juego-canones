@@ -21,6 +21,23 @@ export const otherSide = (side) => (side === "left" ? "right" : "left");
 // `order`, and is as it always was.
 export const ALL_SIDES = ["left", "right", "third", "fourth"];
 export const sidesOf = (state) => state.order || SIDES;
+// Four may fight by teams, two against two (the user's, 2026-12-05:
+// "everybody against everybody or by teams"): the state then says which
+// team each side is of -- `teams`, { side: 0 or 1 } --, the two on the
+// left of the arena against the two on the right. Allies never shoot each
+// other, a round is a team's, and so is the duel.
+const TEAMS_OF_FOUR = { left: 0, right: 1, third: 0, fourth: 1 };
+// The duel's sides grouped by team; each one alone when there are none.
+export function teamsOf(state) {
+  const sides = sidesOf(state);
+  if (!state.teams) return sides.map((side) => [side]);
+  const numbers = [...new Set(sides.map((side) => state.teams[side]))];
+  return numbers.map((team) => sides.filter((side) => state.teams[side] === team));
+}
+// A side and whoever fights with it.
+export const alliesOf = (state, side) => (state.teams ? sidesOf(state).filter((other) => state.teams[other] === state.teams[side]) : [side]);
+// Whether two sides fight each other.
+export const areFoes = (state, a, b) => (state.teams ? state.teams[a] !== state.teams[b] : a !== b);
 // The third side deploys on the left side's ground and the fourth on the
 // right one's (duelArenas.js has two zones): where a unit stands matters
 // within its own army only -- who is in front, who is beside whom.
@@ -151,7 +168,8 @@ function freshSide({ money = START_MONEY, free = {} } = {}) {
 // `players`: how many sides, two unless told (three or four: `third` and
 // `fourth` as `left` and `right`). `spread`: three or four have ground of
 // their own each (state.zones) -- for armies that fight each other.
-export function createDuelState({ arena = 1, seed = 1, timed = false, players = 2, spread = false, left, right, third, fourth } = {}) {
+// `teams`: four fight two against two (state.teams).
+export function createDuelState({ arena = 1, seed = 1, timed = false, players = 2, spread = false, teams = false, left, right, third, fourth } = {}) {
   const count = Math.max(2, Math.min(ALL_SIDES.length, Math.floor(Number(players)) || 2));
   const state = {
     mode: "duel",
@@ -178,6 +196,7 @@ export function createDuelState({ arena = 1, seed = 1, timed = false, players = 
       state.sides[side] = freshSide(start[side]);
     }
     if (spread) state.zones = ownZones(state.order);
+    if (teams && count === ALL_SIDES.length) state.teams = { ...TEAMS_OF_FOUR };
   }
   remember(state);
   return state;
@@ -420,13 +439,15 @@ function startCombat(state) {
   }
   // A side that fields nothing has lost the round already: with one side
   // fielding, or none, there is no fight.
-  const fielding = sides.filter((side) => state.sides[side].army.length > 0);
+  // (By teams: a team fields if either of its two does.)
+  const all = teamsOf(state);
+  const fielding = all.filter((team) => team.some((side) => state.sides[side].army.length > 0));
   if (fielding.length === 1) endRound(state, fielding[0], "empty");
-  else if (fielding.length === 0) endRound(state, coin(state), "coin");
+  else if (fielding.length === 0) endRound(state, coin(state, all), "coin");
 }
 
-// A toss among these sides (all of the duel's, unless told).
-const coin = (state, among = sidesOf(state)) => among[Math.min(among.length - 1, Math.floor(duelRandom(state) * among.length))];
+// A toss among these (teams: a side alone, or the two of a team).
+const coin = (state, among) => among[Math.min(among.length - 1, Math.floor(duelRandom(state) * among.length))];
 
 // How near the segment a-b passes to the point p.
 function segmentDistance(p, a, b) {
@@ -454,12 +475,12 @@ const KEEP_TARGET = 0.8;
 // armies on one and none on another (of 300 duels among four alike, the
 // corners won 34, 70, 83 and 113).
 const AS_NEAR = 1.05; // times the nearest's distance
-function pickTarget(u, units, byId, order = null) {
+function pickTarget(u, units, byId, order = null, teams = null) {
   let nearest = null;
   let nearestD = Infinity;
   const ofSide = order ? new Map() : null; // each rival army's nearest unit
   for (const v of units) {
-    if (!v.alive || v.side === u.side) continue;
+    if (!v.alive || v.side === u.side || (teams && teams[v.side] === teams[u.side])) continue;
     const d = Math.hypot(v.x - u.x, v.y - u.y);
     if (d < nearestD) {
       nearest = v;
@@ -507,7 +528,7 @@ function rivalsInOrder(state) {
     const way = state.round % 2 === 0 ? -1 : 1;
     const round = (other) => (way * (ring.indexOf(other) - ring.indexOf(side)) + ring.length) % ring.length;
     order[side] = sides
-      .filter((other) => other !== side)
+      .filter((other) => areFoes(state, side, other))
       .sort((a, b) => (Math.abs(far(a) - far(b)) > AS_FAR * Math.min(far(a), far(b)) ? far(a) - far(b) : round(a) - round(b)));
   }
   return order;
@@ -561,11 +582,11 @@ function heading(u, target, obstacles) {
 
 // The nearest enemy this unit can shoot right now -- in range, outside its
 // weapon's blind spot, the line clear -- or null.
-function withinReach(u, living, obstacles, blind) {
+function withinReach(u, living, obstacles, blind, teams = null) {
   let best = null;
   let bestD = Infinity;
   for (const v of living) {
-    if (v.side === u.side) continue;
+    if (v.side === u.side || (teams && teams[v.side] === teams[u.side])) continue;
     const d = Math.hypot(v.x - u.x, v.y - u.y);
     if (d >= blind && d <= u.range && d < bestD && !lineBlocked(obstacles, u, v)) {
       best = v;
@@ -613,6 +634,7 @@ function combatTick(state) {
   const living = units.filter((u) => u.alive);
   const byId = new Map(units.map((u) => [u.id, u]));
   const order = state.zones ? rivalsInOrder(state) : null;
+  const teams = state.teams || null;
 
   for (const shot of state.shots) shot.age += STEP;
   state.shots = state.shots.filter((shot) => shot.age < SHOT_SHOWN);
@@ -622,14 +644,14 @@ function combatTick(state) {
   const hits = [];
   for (const u of living) {
     u.fireTimer = Math.max(0, u.fireTimer - STEP);
-    const target = pickTarget(u, units, byId, order);
+    const target = pickTarget(u, units, byId, order, teams);
     if (!target) continue;
     u.targetId = target.id;
     // What it shoots at: its target, or -- when that one is inside its
     // weapon's blind spot -- the nearest enemy it can reach that isn't. With
     // none, it holds where it is.
     const blind = DUEL_UNITS[u.type].minRange || 0;
-    const aimed = Math.hypot(target.x - u.x, target.y - u.y) < blind ? withinReach(u, living, obstacles, blind) : target;
+    const aimed = Math.hypot(target.x - u.x, target.y - u.y) < blind ? withinReach(u, living, obstacles, blind, teams) : target;
     if (!aimed) {
       u.moving = false;
       continue;
@@ -646,7 +668,7 @@ function combatTick(state) {
         const splash = DUEL_UNITS[u.type].splash;
         if (splash) {
           for (const v of living) {
-            if (v === aimed || v.side === u.side) continue;
+            if (v === aimed || v.side === u.side || (teams && teams[v.side] === teams[u.side])) continue;
             if (Math.hypot(v.x - aimed.x, v.y - aimed.y) <= splash) {
               hits.push({ side: u.side, type: u.type, victim: v, amount: u.damage * SPLASH_SHARE });
             }
@@ -738,27 +760,29 @@ function combatTick(state) {
 // (`timeUp`). (Exported for the musical duel, whose time is its song's.)
 export function settleFight(state, timeUp) {
   const units = state.units;
-  const sides = sidesOf(state);
-  const standing = sides.filter((side) => units.some((u) => u.alive && u.side === side));
+  // (A side alone, or the two of a team.)
+  const all = teamsOf(state);
+  const standing = all.filter((team) => units.some((u) => u.alive && team.includes(u.side)));
   if (standing.length === 1) endRound(state, standing[0], "wipe");
-  else if (standing.length === 0) endRound(state, ...byDamage(state, sides));
+  else if (standing.length === 0) endRound(state, ...byDamage(state, all));
   else if (timeUp) {
-    // Time: the side with more army left, each unit's health counted by
-    // its price.
-    const worth = (side) =>
-      units.reduce((sum, u) => (u.alive && u.side === side ? sum + (u.hp / u.maxHp) * DUEL_UNITS[u.type].price : sum), 0);
+    // Time: whoever has more army left, each unit's health counted by its
+    // price.
+    const worth = (team) =>
+      units.reduce((sum, u) => (u.alive && team.includes(u.side) ? sum + (u.hp / u.maxHp) * DUEL_UNITS[u.type].price : sum), 0);
     const best = Math.max(...standing.map(worth));
-    const first = standing.filter((side) => Math.abs(worth(side) - best) <= 1e-9);
+    const first = standing.filter((team) => Math.abs(worth(team) - best) <= 1e-9);
     if (first.length === 1) endRound(state, first[0], "time");
     else endRound(state, ...byDamage(state, first));
   }
 }
 
-// The winner of a round that is level otherwise among these sides, and
-// why: whoever did more damage in it, or a toss of the state's coin.
+// The winners of a round that is level otherwise among these, and why:
+// whoever did more damage in it, or a toss of the state's coin.
 function byDamage(state, among) {
-  const best = Math.max(...among.map((side) => state.sides[side].damage));
-  const first = among.filter((side) => Math.abs(state.sides[side].damage - best) <= 1e-9);
+  const damage = (team) => team.reduce((sum, side) => sum + state.sides[side].damage, 0);
+  const best = Math.max(...among.map(damage));
+  const first = among.filter((team) => Math.abs(damage(team) - best) <= 1e-9);
   if (first.length === 1) return [first[0], "damage"];
   return [coin(state, first), "coin"];
 }
@@ -766,17 +790,23 @@ function byDamage(state, among) {
 // reason: "wipe" (the other army destroyed), "time" (more army left when
 // the time ran out), "damage" (level, and it did more damage), "coin"
 // (level in everything) or "empty" (the other side fielded nothing).
-function endRound(state, winner, reason) {
+// `winners`: the side that took it, or the two of a team -- then the round
+// is each one's (`wins`), and lastRound and the duel's end name them all
+// (`winners`) beside the first of them (`winner`).
+function endRound(state, winners, reason) {
   const income = {};
   for (const side of sidesOf(state)) {
-    income[side] = ROUND_INCOME + (side === winner ? WIN_BONUS : 0);
+    income[side] = ROUND_INCOME + (winners.includes(side) ? WIN_BONUS : 0);
     state.sides[side].money += income[side];
   }
-  state.wins[winner] += 1;
+  for (const side of winners) state.wins[side] += 1;
+  const winner = winners[0];
   state.lastRound = { round: state.round, winner, reason, income };
+  if (winners.length > 1) state.lastRound.winners = [...winners];
   if (state.wins[winner] >= ROUNDS_TO_WIN) {
     state.phase = "over";
     state.winner = winner;
+    if (winners.length > 1) state.winners = [...winners];
     state.clock = null;
   } else {
     state.phase = "roundEnd";

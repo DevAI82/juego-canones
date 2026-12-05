@@ -77,7 +77,12 @@ test("a duel of several from the menu's list: people start alike, the computer's
   assert.ok(DUEL_LEVELS.easy.money < START_MONEY && DUEL_LEVELS.medium.money === START_MONEY && DUEL_LEVELS.hard.money > START_MONEY);
   assert.equal(DUEL_LEVELS.easy.free + DUEL_LEVELS.medium.free, 0);
   assert.equal(s.clock, null, "no clock against the computer");
-  assert.deepEqual(partyOf(s), [human, cpu("easy"), cpu("hard")], "a rematch is of the same players");
+  // (With the colour each has: blue, red, green, by place, unless they chose -- duelTeams.test.js.)
+  assert.deepEqual(
+    partyOf(s),
+    [{ ...human, color: "blue" }, { ...cpu("easy"), color: "red" }, { ...cpu("hard"), color: "green" }],
+    "a rematch is of the same players",
+  );
   assert.deepEqual(partyNames(s, "left"), { left: "Tú", right: "CPU fácil", third: "CPU difícil" });
   // Two: the arena's two halves, as ever -- with the level chosen.
   const two = createPartyDuel({ arena: 1, seed: 5, players: [human, cpu("hard")] });

@@ -10,7 +10,7 @@
 // computer's shopping for the sides it plays, and what each player is
 // called on screen. No page, and no duel of its own: duelRhythm.js has the
 // rules, duelScreen.js and host.js run them.
-import { ALL_SIDES, sidesOf, createDuelState } from "./duel.js";
+import { ALL_SIDES, sidesOf, teamsOf, createDuelState } from "./duel.js";
 import { playTurn, freeSkills } from "./duelAI.js";
 import { CPU_LEVELS } from "./duelRhythm.js";
 
@@ -44,28 +44,62 @@ export const cpusOf = (state) => (state.musical ? state.musical.cpus : state.cpu
 // The duel itself among these players (a list as the menu's): people
 // start as in any duel, the computer's sides with their level's kit; three
 // or four have ground of their own each. `timed`: the purchase has a
-// clock (several people).
-export function createPartyDuel({ arena = 1, seed = 1, timed = false, players } = {}) {
+// clock (several people). `teams`: four of them, two against two -- the
+// first and the third against the second and the fourth (duel.js).
+export function createPartyDuel({ arena = 1, seed = 1, timed = false, players, teams = false } = {}) {
   const setup = partySetup(players);
   const starts = {};
   for (const [side, level] of Object.entries(setup.cpus)) {
     const kit = DUEL_LEVELS[level] || DUEL_LEVELS.medium;
     starts[side] = { money: kit.money, free: freeSkills(kit.free, seed) };
   }
-  const state = createDuelState({ arena, seed, timed, players: setup.players, spread: true, ...starts });
+  const state = createDuelState({ arena, seed, timed, players: setup.players, spread: true, teams, ...starts });
   state.cpus = setup.cpus;
+  // Each side's colour (looks only: duelDraw.js).
+  const colors = partyColors(soundParty(players));
+  state.colors = Object.fromEntries(sidesOf(state).map((side, i) => [side, colors[i]]));
   return state;
+}
+
+// A colour each player (the user's, 2026-12-05: "that you can choose each
+// player's colour: blue, red, green, yellow"): the one each chose, no two
+// alike -- of two who chose the same, and for whoever chose none or one
+// that isn't a colour, the first still free. In the players' order.
+export const PLAYER_COLORS = ["blue", "red", "green", "gold"];
+export const COLOR_NAMES = { blue: "azul", red: "rojo", green: "verde", gold: "amarillo" };
+export function partyColors(players) {
+  const list = (Array.isArray(players) ? players : []).slice(0, PLAYER_COLORS.length);
+  const taken = new Set();
+  const chosen = list.map((player) => {
+    const color = player && PLAYER_COLORS.includes(player.color) && !taken.has(player.color) ? player.color : null;
+    if (color) taken.add(color);
+    return color;
+  });
+  return chosen.map((color) => {
+    if (color) return color;
+    const free = PLAYER_COLORS.find((one) => !taken.has(one));
+    taken.add(free);
+    return free;
+  });
+}
+
+// What a side's team is called, in a duel by teams.
+export function teamName(state, side) {
+  return `Equipo ${teamsOf(state).findIndex((team) => team.includes(side)) + 1}`;
 }
 
 // A list of players as it should be: two to four of them, each a person or
 // the computer at a level. (Anything else in it is put right: fewer than
 // two are made up with the computer at the middle level, a level that
 // isn't one is the middle one.)
+// (A player may come with a colour of their choice -- `color`, one of
+// PLAYER_COLORS --, which is kept; anything else there is dropped.)
 export function soundParty(players) {
   const list = (Array.isArray(players) ? players : []).slice(0, ALL_SIDES.length).map((player) => {
-    if (player && player.kind === "human") return { kind: "human" };
+    const color = player && PLAYER_COLORS.includes(player.color) ? { color: player.color } : {};
+    if (player && player.kind === "human") return { kind: "human", ...color };
     const level = player && CPU_LEVELS[player.level] ? player.level : "medium";
-    return { kind: "cpu", level };
+    return { kind: "cpu", level, ...color };
   });
   if (list.length === 0) list.push({ kind: "human" });
   while (list.length < 2) list.push({ kind: "cpu", level: "medium" });
@@ -89,7 +123,8 @@ export function partySetup(players) {
 // The list of players a duel was created from, back (for a rematch).
 export function partyOf(state) {
   const cpus = cpusOf(state);
-  return sidesOf(state).map((side) => (cpus[side] ? { kind: "cpu", level: cpus[side] } : { kind: "human" }));
+  const colors = state.colors || {};
+  return sidesOf(state).map((side) => ({ ...(cpus[side] ? { kind: "cpu", level: cpus[side] } : { kind: "human" }), ...(colors[side] ? { color: colors[side] } : {}) }));
 }
 
 // The computer shops for the sides it plays that haven't yet, and says it

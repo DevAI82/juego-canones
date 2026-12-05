@@ -6,8 +6,8 @@
 //
 // Everything is said from a `view` of the duel (duel.js's duelView): what
 // the player on `side` may know.
-import { DUEL_ORDER, DUEL_UNITS, DUEL_UPGRADES, SKILLS, UNIT_CAP, ROUNDS_TO_WIN, otherSide, upgradeCost, sidesOf } from "./duel.js";
-import { partyNames, partyOrder } from "./duelParty.js";
+import { DUEL_ORDER, DUEL_UNITS, DUEL_UPGRADES, SKILLS, UNIT_CAP, ROUNDS_TO_WIN, otherSide, upgradeCost, sidesOf, teamsOf, alliesOf } from "./duel.js";
+import { partyNames, partyOrder, teamName } from "./duelParty.js";
 import { DUEL_ARENAS, arenaOf } from "./duelArenas.js";
 import { LEAGUES, WINS_TO_PROMOTE, pointsFree, xpProgress } from "./duelProfile.js";
 import { UNIT_NAMES, SKILL_NAMES } from "./attackUI.js";
@@ -118,7 +118,17 @@ export function duelHud(view, side) {
 
 // The score of a duel of several, a line a player -- whoever looks (`me`;
 // null: somebody only watching) first: [{ side, name, wins }].
+// (By teams, a line a team: the one of whoever looks first, «Tu equipo».)
 export function duelScores(view, me) {
+  if (view.teams) {
+    const all = teamsOf(view);
+    const mine = all.find((team) => team.includes(me));
+    return [...(mine ? [mine] : []), ...all.filter((team) => team !== mine)].map((team) => ({
+      side: team[0],
+      name: team === mine ? "Tu equipo" : teamName(view, team[0]),
+      wins: view.wins[team[0]],
+    }));
+  }
   const names = partyNames(view, me);
   return partyOrder(view, me).map((side) => ({ side, name: names[side], wins: view.wins[side] }));
 }
@@ -142,6 +152,15 @@ const ROUND_REASONS = {
   empty: ["El rival no presentó ejército", "No presentaste ejército"],
 };
 
+// Why a round was this player's team's.
+const TEAM_REASONS = {
+  wipe: "Vuestro equipo es el único en pie",
+  time: "Se acabó el tiempo: a vuestro equipo le quedaba más ejército",
+  damage: "Fuerzas igualadas: vuestro equipo hizo más daño",
+  coin: "Empate total: se decidió a suertes",
+  empty: "El otro equipo no presentó ejército",
+};
+
 // Why a round of three or four was this player's.
 const PARTY_REASONS = {
   wipe: "Tu ejército es el último en pie",
@@ -157,14 +176,16 @@ const PARTY_REASONS = {
 export function roundBanner(view, side) {
   if ((view.phase !== "roundEnd" && view.phase !== "over") || !view.lastRound) return null;
   const { winner, reason, income } = view.lastRound;
-  const won = winner === side;
-  // (Among three or four: whoever took it, by name.)
+  // (By teams, an ally's round is one's own.)
+  const won = alliesOf(view, side).includes(winner);
+  // (Among three or four: whoever took it, by name -- or which team.)
   const several = sidesOf(view).length > 2;
-  const theirs = several ? `${partyNames(view, side)[winner]} se lleva el asalto` : null;
+  const mine = view.teams ? TEAM_REASONS : PARTY_REASONS;
+  const theirs = several ? `${view.teams ? teamName(view, winner) : partyNames(view, side)[winner]} se lleva el asalto` : null;
   return {
     won,
     title: won ? "¡ASALTO GANADO!" : "ASALTO PERDIDO",
-    detail: several ? (won ? PARTY_REASONS[reason] || PARTY_REASONS.wipe : theirs) : (ROUND_REASONS[reason] || ROUND_REASONS.wipe)[won ? 0 : 1],
+    detail: several ? (won ? mine[reason] || mine.wipe : theirs) : (ROUND_REASONS[reason] || ROUND_REASONS.wipe)[won ? 0 : 1],
     income: `+$${income[side]}`,
     earned: `+$${Math.floor(view.sides[side].earned)}`,
   };
@@ -181,7 +202,7 @@ function leagueLine(profile) {
 // what duelProfile.js's recordDuel gave back; `rival`, whom it was against
 // ("computer" or "player").
 export function duelResult(state, side, gained, profile, rival = "computer") {
-  const won = state.winner === side;
+  const won = alliesOf(state, side).includes(state.winner);
   const destroyed = Object.values(state.sides[side].destroyed).reduce((sum, n) => sum + n, 0);
   const news = [];
   if (gained.levels > 0) {
@@ -191,11 +212,15 @@ export function duelResult(state, side, gained, profile, rival = "computer") {
   if (gained.champion) news.push(`¡Campeón de la liga ${leagueName(LEAGUES.length)}!`);
   // (Among three or four: everybody's rounds, one's own first, and who won.)
   const several = sidesOf(state).length > 2;
-  if (several && !won) news.push(`Gana el duelo ${partyNames(state, side)[state.winner]}`);
+  if (several && !won) news.push(`Gana el duelo ${state.teams ? `el ${teamName(state, state.winner)}` : partyNames(state, side)[state.winner]}`);
+  // (By teams: one's team's rounds, then the other's.)
+  const others = state.teams ? teamsOf(state).find((team) => !team.includes(side)) : null;
   return {
     won,
     title: won ? "¡VICTORIA!" : "DERROTA",
-    score: several
+    score: others
+      ? `${state.wins[side]} – ${state.wins[others[0]]}`
+      : several
       ? partyOrder(state, side)
           .map((player) => state.wins[player])
           .join(" – ")

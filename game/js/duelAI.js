@@ -13,6 +13,7 @@ import {
   SKILLS,
   UNIT_CAP,
   sidesOf,
+  areFoes,
   zoneOf,
   facingOf,
   canPlace,
@@ -105,8 +106,8 @@ function shares(army) {
 function likings(view, side, grade, random) {
   const { counter } = grade;
   const mine = view.sides[side];
-  // (Of several rivals, all their armies as one.)
-  const rival = shares(sidesOf(view).flatMap((other) => (other === side ? [] : view.sides[other].army)));
+  // (Of several rivals, all their armies as one; by teams, the other team's.)
+  const rival = shares(sidesOf(view).flatMap((other) => (areFoes(view, side, other) ? view.sides[other].army : [])));
   const weight = {};
   for (const type of DUEL_ORDER) {
     // The dice are thrown for every unit and every grade, used or not, so

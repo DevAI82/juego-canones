@@ -19,6 +19,7 @@
 import {
   DUEL_UNITS,
   createDuelState,
+  alliesOf,
   duelView,
   buyUnit,
   sellUnit,
@@ -251,7 +252,9 @@ export function createDuelScreen({
   // shared: its two people play at this one keyboard.
   // (players without music: the duel itself among them -- everybody against
   // everybody, the computer at the level chosen; any arena, no league.)
-  function start(arenaId, { musical = false, math = false, players = null, shared = false } = {}) {
+  // (teams: four of them, two against two -- the list as it comes, for
+  // its order says who is with whom.)
+  function start(arenaId, { musical = false, math = false, players = null, shared = false, teams = false } = {}) {
     musical = musical || math;
     const several = !musical && Array.isArray(players);
     remote = null;
@@ -271,7 +274,10 @@ export function createDuelScreen({
       if (music) music.load(state.musical.song);
       photoStage.preload(arena);
     } else if (several) {
-      state = createPartyDuel({ arena, seed, players: humanFirst(players) });
+      const list = teams ? players : humanFirst(players);
+      state = createPartyDuel({ arena, seed, players: list, teams });
+      // (This browser's player: the first person in it, wherever they are.)
+      me = partySetup(list).humans[0] || PLAYER;
     } else {
       state = createDuelState({ arena, seed, left: startOf(profile), right: gradeStart(grade, seed) });
     }
@@ -483,8 +489,10 @@ export function createDuelScreen({
     }
     if (d.musical) result.league = `Duelo ${math ? "matemático" : "musical"} de prueba: no cuenta para tu liga ni da experiencia`;
     if (!d.musical && d.cpus) {
-      // The duel among chosen players: what each did, by name.
-      const order = partyOrder(d, side);
+      // The duel among chosen players: what each did, by name (by teams,
+      // one's ally beside one).
+      const mates = alliesOf(d, side);
+      const order = d.teams ? [side, ...mates.filter((s) => s !== side), ...sidesOf(d).filter((s) => !mates.includes(s))] : partyOrder(d, side);
       const names = partyNames(d, side);
       const destroyed = (player) => Object.values(d.sides[player].destroyed).reduce((sum, n) => sum + n, 0);
       result.head = ["", ...order.map((player) => names[player])];
@@ -493,11 +501,11 @@ export function createDuelScreen({
         ["Unidades destruidas", ...order.map((player) => String(destroyed(player)))],
       ];
       if (order.length === 2 && d.winner !== side) result.news = [`Gana el duelo ${names[d.winner]}`];
-      result.league = "Todos contra todos: no cuenta para tu liga ni da experiencia";
+      result.league = `${d.teams ? "Por equipos" : "Todos contra todos"}: no cuenta para tu liga ni da experiencia`;
     }
     showDuelResult(resultEl, result, {
       onRematch: () =>
-        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical || d.cpus ? partyOf(d) : null, shared: Boolean(!remote && locals) }),
+        ask ? ask({ type: "rematch" }).then((r) => r.ok || refuse(r.reason)) : onRematch(arena, { musical: Boolean(d.musical), math, players: d.musical || d.cpus ? partyOf(d) : null, shared: Boolean(!remote && locals), teams: Boolean(d.teams) }),
       onExit,
     });
   }

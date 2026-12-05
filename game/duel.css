@@ -761,9 +761,28 @@
    WHO PLAYS A MUSICAL DUEL OR A DUELO MATEMATICO (menu.js's renderParty)
    ========================================================================== */
 .party-where.hidden,
+.party-mode.hidden,
 .party-arena.hidden { display: none; }
+/* A player's colour: four small squares, the chosen one ringed. */
+.party-colors { display: inline-flex; gap: 5px; margin-left: 6px; }
+.party-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  opacity: 0.45;
+}
+.party-swatch:hover { opacity: 0.85; }
+.party-swatch.active { opacity: 1; border-color: #ffffff; box-shadow: 0 0 8px rgba(255, 255, 255, 0.7); }
+.party-swatch[data-party-color="blue"] { background: #4aa3ff; }
+.party-swatch[data-party-color="red"] { background: #ff5a4a; }
+.party-swatch[data-party-color="green"] { background: #3fd96b; }
+.party-swatch[data-party-color="gold"] { background: #ffcf3f; }
 .party-count,
 .party-where,
+.party-mode,
 .party-arena,
 .party-slot {
   display: flex;

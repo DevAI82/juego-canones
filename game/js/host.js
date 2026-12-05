@@ -162,7 +162,8 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
   // told). The computer's sides shop for themselves.
   let songs = {};
   const TWO_PEOPLE = [{ kind: "human" }, { kind: "human" }];
-  function freshDuel(arena, waiting, musical = false, math = false, players = null) {
+  // (teams: the duel itself among four, two against two.)
+  function freshDuel(arena, waiting, musical = false, math = false, players = null, teams = false) {
     const options = { arena: Number(arena), seed: Math.floor(Math.random() * 0x7fffffff), timed: true };
     let next;
     if (musical) {
@@ -173,7 +174,7 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
       cpusShop(next);
     } else if (Array.isArray(players)) {
       // The duel itself among the players chosen (up to four; duelParty.js).
-      next = createPartyDuel({ ...options, players });
+      next = createPartyDuel({ ...options, players, teams });
       cpusShop(next);
     } else {
       next = createDuelState(options);
@@ -254,7 +255,7 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
         const nextSeats = createSeats(people.join() === DUEL_SIDES.join() ? DUEL_SIDES : people);
         nextSeats.waiting = people.length > 1;
         sit(nextSeats, people[0], playerId, t);
-        setGame(freshDuel(body.arena, nextSeats.waiting, Boolean(body.musical), Boolean(body.math), body.players), nextSeats);
+        setGame(freshDuel(body.arena, nextSeats.waiting, Boolean(body.musical), Boolean(body.math), body.players, Boolean(body.teams)), nextSeats);
         return ok;
       }
       case "restart":
@@ -284,7 +285,7 @@ export function createHost({ store, now = () => Date.now(), initial = null, log 
           seats.gone = null;
           seats.waiting = false;
           setGame(
-            freshDuel(state.arena, false, Boolean(state.musical), Boolean(state.musical && state.musical.quiz), state.musical || state.cpus ? partyOf(state) : null),
+            freshDuel(state.arena, false, Boolean(state.musical), Boolean(state.musical && state.musical.quiz), state.musical || state.cpus ? partyOf(state) : null, Boolean(state.teams)),
             seats,
           );
           return ok;

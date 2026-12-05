@@ -798,3 +798,43 @@ test("the duel itself among several on the home network: ground of their own, th
   assert.equal(view("A").state.sides.right.ready, true);
   assert.equal(view("A").state.round, 2);
 });
+
+// (The user's, 2026-12-05: by teams too, and each player's colour.)
+test("a duel by teams on the home network: two against two, each in the colour they chose, and so again in a rematch", async () => {
+  const s = setup();
+  const { host, view, run } = s;
+  const players = [
+    { kind: "human", color: "gold" },
+    { kind: "cpu", level: "easy", color: "green" },
+    { kind: "human", color: "red" },
+    { kind: "cpu", level: "easy", color: "blue" },
+  ];
+  assert.deepEqual(await host.act("A", { type: "newDuel", arena: 1, players, teams: true }), { ok: true });
+  assert.deepEqual(await host.act("B", { type: "join", side: "third" }), { ok: true });
+  let v = view("B");
+  assert.deepEqual(v.state.teams, { left: 0, right: 1, third: 0, fourth: 1 });
+  assert.deepEqual(v.state.colors, { left: "gold", right: "green", third: "red", fourth: "blue" });
+  assert.equal(v.net.you, "third");
+  // The two people are a team: with a rocket truck and a tank each against the easy computer's, they take the duel.
+  for (let guard = 0; view("A").state.phase !== "over"; guard++) {
+    assert.ok(guard < 20000, "the duel never ended");
+    v = view("A");
+    view("B");
+    if (v.state.phase === "buy" && !v.state.sides.left.ready) {
+      for (const who of ["A", "B"]) {
+        await host.act(who, { type: "duelBuy", unitType: "rocket" });
+        await host.act(who, { type: "duelBuy", unitType: "tank" });
+        await host.act(who, { type: "duelReady" });
+      }
+    }
+    run(0.1);
+  }
+  v = view("B");
+  assert.equal(v.state.winners.length, 2);
+  assert.equal(v.state.wins[v.state.winners[0]], 3);
+  assert.deepEqual(await host.act("B", { type: "rematch" }), { ok: true });
+  v = view("A");
+  assert.equal(v.state.phase, "buy");
+  assert.deepEqual(v.state.teams, { left: 0, right: 1, third: 0, fourth: 1 });
+  assert.deepEqual(v.state.colors, { left: "gold", right: "green", third: "red", fourth: "blue" });
+});

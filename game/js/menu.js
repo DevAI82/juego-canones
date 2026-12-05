@@ -17,7 +17,7 @@
 //   onJoin(side)         -- one against the other: take that free side
 //   onRecords(), onQuitToMain(), onResume(), onSettingsChange(settings)
 
-import { soundParty, partyPlan, canShare, LEVEL_NAMES } from "./duelParty.js";
+import { soundParty, partyPlan, partyColors, canShare, LEVEL_NAMES, PLAYER_COLORS, COLOR_NAMES } from "./duelParty.js";
 
 const SLOT_NAMES = { auto: "Autoguardado", 1: "Hueco 1", 2: "Hueco 2", 3: "Hueco 3" };
 const pad = (n) => String(n).padStart(2, "0");
@@ -73,10 +73,20 @@ export function createMenu(root, handlers) {
   // user's, 2026-11-29), and its arena (0: any).
   let duelFree = false;
   let partyArena = 0;
+  // ... and whether its four fight by teams, two against two: the first
+  // and the third against the second and the fourth (the user's, 2026-12-05).
+  let partyTeams = false;
+  const byTeams = () => duelFree && partyTeams && partyCount === 4;
   // Who plays it (duelParty.js): how many, and each a person or the
   // computer at a level. What was last chosen stays for the next duel.
   let partyCount = 2;
-  const partySlots = [{ kind: "human" }, { kind: "cpu", level: "medium" }, { kind: "cpu", level: "medium" }, { kind: "cpu", level: "medium" }];
+  // (Each with a colour of their choice, for the duel itself: no two alike.)
+  const partySlots = [
+    { kind: "human", color: "blue" },
+    { kind: "cpu", level: "medium", color: "red" },
+    { kind: "cpu", level: "medium", color: "green" },
+    { kind: "cpu", level: "medium", color: "gold" },
+  ];
   const party = () => soundParty(partySlots.slice(0, partyCount));
   // Two people in a Duelo Matemático, at home: each on their own device,
   // or both at this keyboard.
@@ -266,6 +276,13 @@ export function createMenu(root, handlers) {
     arenas.classList.toggle("hidden", !duelFree);
     for (const btn of arenas.querySelectorAll("[data-party-arena]")) btn.classList.toggle("active", Number(btn.dataset.partyArena) === partyArena);
     for (const btn of box.querySelectorAll("[data-party-count]")) btn.classList.toggle("active", Number(btn.dataset.partyCount) === partyCount);
+    const modes = box.querySelector(".party-mode");
+    modes.classList.toggle("hidden", !duelFree);
+    for (const btn of modes.querySelectorAll("[data-party-mode]")) btn.classList.toggle("active", (btn.dataset.partyMode === "teams") === byTeams());
+    box.querySelector("[data-party-start] .menu-choice-desc").textContent = byTeams()
+      ? "Dos contra dos: gana el equipo que se lleve tres asaltos"
+      : "Todos contra todos: gana quien se lleve tres asaltos";
+    const colors = partyColors(party());
     const list = box.querySelector(".party-slots");
     list.textContent = "";
     const button = (text, data, active) => {
@@ -280,13 +297,25 @@ export function createMenu(root, handlers) {
       row.className = "party-slot";
       const label = document.createElement("span");
       label.className = "party-label";
-      label.textContent = `Jugador ${i + 1}`;
+      label.textContent = byTeams() ? `Jugador ${i + 1} · Equipo ${(i % 2) + 1}` : `Jugador ${i + 1}`;
       row.append(label, button("Humano", { partyKind: "human", slot: i }, slot.kind === "human"), button("CPU", { partyKind: "cpu", slot: i }, slot.kind === "cpu"));
       if (slot.kind === "cpu") {
         const levels = document.createElement("span");
         levels.className = "party-levels";
         for (const level of Object.keys(LEVEL_NAMES)) levels.append(button(LEVEL_NAMES[level], { partyLevel: level, slot: i }, slot.level === level));
         row.append(levels);
+      }
+      if (duelFree) {
+        const swatches = document.createElement("span");
+        swatches.className = "party-colors";
+        for (const color of PLAYER_COLORS) {
+          const btn = button("", { partyColor: color, slot: i }, colors[i] === color);
+          btn.className = `party-swatch${colors[i] === color ? " active" : ""}`;
+          btn.title = COLOR_NAMES[color];
+          btn.setAttribute("aria-label", `Jugador ${i + 1}: ${COLOR_NAMES[color]}`);
+          swatches.append(btn);
+        }
+        row.append(swatches);
       }
       list.append(row);
     });
@@ -296,7 +325,8 @@ export function createMenu(root, handlers) {
     where.classList.toggle("hidden", !choice);
     for (const btn of where.querySelectorAll("[data-party-where]")) btn.classList.toggle("active", (btn.dataset.partyWhere === "same") === sameKeyboard);
     const plan = planOfParty();
-    box.querySelector(".party-note").textContent = plan.note;
+    const sides = "Equipo 1: jugadores 1 y 3 · Equipo 2: jugadores 2 y 4";
+    box.querySelector(".party-note").textContent = !byTeams() ? plan.note : plan.how === "local" ? sides : `${plan.note}. ${sides}`;
     box.querySelector("[data-party-start]").disabled = !plan.how;
   }
 
@@ -307,9 +337,26 @@ export function createMenu(root, handlers) {
     const level = target.closest("[data-party-level]");
     const where = target.closest("[data-party-where]");
     const arena = target.closest("[data-party-arena]");
+    const mode = target.closest("[data-party-mode]");
+    const color = target.closest("[data-party-color]");
     if (arena) partyArena = Number(arena.dataset.partyArena);
-    else if (where) sameKeyboard = where.dataset.partyWhere === "same";
-    else if (count) partyCount = Number(count.dataset.partyCount);
+    else if (mode) {
+      // (By teams is of four.)
+      partyTeams = mode.dataset.partyMode === "teams";
+      if (partyTeams) partyCount = 4;
+    } else if (color) {
+      // Whoever had that colour takes this player's.
+      const mine = partySlots[Number(color.dataset.slot)];
+      const had = partyColors(partySlots);
+      const other = partySlots[had.indexOf(color.dataset.partyColor)];
+      partySlots.forEach((slot, i) => (slot.color = had[i]));
+      if (other && other !== mine) other.color = mine.color;
+      mine.color = color.dataset.partyColor;
+    } else if (where) sameKeyboard = where.dataset.partyWhere === "same";
+    else if (count) {
+      partyCount = Number(count.dataset.partyCount);
+      if (partyCount !== 4) partyTeams = false;
+    }
     else if (kind) {
       const slot = partySlots[Number(kind.dataset.slot)];
       slot.kind = kind.dataset.partyKind;
@@ -331,7 +378,7 @@ export function createMenu(root, handlers) {
     if (!plan.how) return;
     // (The duel itself: in the arena chosen, or any of the five.)
     const arena = duelFree ? partyArena || 1 + Math.floor(Math.random() * 5) : 1;
-    const what = duelFree ? { players } : { musical: true, math: duelMath, players };
+    const what = duelFree ? { players, teams: byTeams() } : { musical: true, math: duelMath, players };
     if (plan.how === "net") {
       if (!(await confirm("Esto empezará una partida nueva para todos los jugadores. ¿Seguir?"))) return;
       return handlers.onNewGame(arena, { mode: "duelNet", ...what });

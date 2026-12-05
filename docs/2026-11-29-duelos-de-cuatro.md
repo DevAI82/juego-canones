@@ -91,3 +91,26 @@ Simulado (`node tools/duel/free_duels.mjs game`): los niveles quedan bien ordena
 **Límite conocido**: entre **tres** CPU iguales una posición llega a ganar el 40–45 % en vez del 33 % (163, 100 y 137 de 400 con fácil). El triángulo no cabe simétrico en una arena rectangular; lo reduje pero no lo quité. Con personas pesa menos que lo que cada uno compra y coloca.
 
 Sin comprobar: tres o cuatro personas de verdad en sus aparatos, móviles (las zonas de esquina son más pequeñas para el dedo), y el equilibrio de los niveles contra personas.
+
+## 7. Por equipos, y el color de cada jugador (2026-12-05)
+
+> «El Duelo clásico también podríamos hacerlo de 4 jugadores? Todos contra todos o por equipos.» · «Y que puedes elegir los colores: azul, rojo, verde, amarillo de cada jugador.»
+
+El todos contra todos ya estaba (§6). Lo nuevo, hecho y probado en el navegador de pruebas:
+
+- **Por equipos**: en «¿Quién juega?» del Duelo hay una fila **Modo**: «Todos contra todos» o «Por equipos (2 contra 2)». Por equipos es de cuatro: **Equipo 1 = jugadores 1 y 3** (las dos zonas de la izquierda), **Equipo 2 = jugadores 2 y 4** (las de la derecha). Cada jugador compra y coloca su propio ejército con su propio dinero.
+- Los aliados **no se disparan** (tampoco con la onda de los lanzacohetes). El asalto es del equipo que deja al otro sin ejércitos (o del que más conserva al minuto), aunque a uno de los dos aliados ya no le quede nada; el duelo, del primer equipo con tres asaltos. El premio del asalto es para los dos.
+- En pantalla: la zona del aliado dice «· ALIADO», el marcador tiene dos líneas («Tu equipo» y «Equipo 2») y el resultado dice qué equipo gana.
+- **Colores**: cada jugador tiene cuatro cuadritos (azul, rojo, verde, amarillo); el elegido pinta su zona, sus unidades, sus barras y su nombre. No puede haber dos iguales: si eliges el de otro, se intercambian. En casa todos ven los mismos colores, y la revancha los conserva.
+
+### Decisiones mías
+
+| Decisión | Por qué | Si no es lo que se quería |
+|---|---|---|
+| Equipos solo con cuatro, 2 contra 2, y fijos por puesto (1 y 3 contra 2 y 4). | Con tres sería 2 contra 1. Los puestos 1 y 3 son las dos zonas de un mismo lado del campo. | Dejar elegir equipo a cada jugador (permitiría 3 contra 1). |
+| Equipos y colores solo en el Duelo clásico, no en el musical ni en el Matemático. | Es lo que se pidió; aquellos tienen otra pantalla y otras reglas de golpes. | Hacerlo allí aparte. |
+| Los equipos se llaman «Equipo 1» y «Equipo 2», no por color. | El color es ya de cada jugador. | — |
+| En el marcador cada equipo va del color de su primer jugador. | Una línea, un color. | Dos colores por línea. |
+| La CPU compra contra lo que presentó el otro equipo; no se coordina con su aliado. | Lo sencillo. | — |
+
+Comprobado: 646 pruebas (entre ellas un duelo por equipos entero en el servidor, con revancha); en el navegador, un 2 contra 2 de una persona y tres CPU con colores cambiados, hasta la victoria y hasta la derrota. Sin comprobar: dos personas aliadas en dos aparatos de verdad, y el equilibrio (un aliado CPU difícil pesa mucho).
