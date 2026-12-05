@@ -11,6 +11,7 @@ import {
   lobbyInfo,
   duelNotice,
   hangarHint,
+  scoreRowPlace,
 } from "./duelUI.js";
 import { createMusicalDuel } from "./duelRhythm.js";
 import { DUEL_UNITS, createDuelState, buyUnit, upgradeUnit, setReady, stepDuel, duelView, STEP, ROUND_END_TIME } from "./duel.js";
@@ -307,4 +308,22 @@ test("a duel of several waiting for its players says how many are still to come"
   assert.equal(duelNotice(net, "http://casa:8421"), "Esperando a 2 jugadores: que abran http://casa:8421 en su aparato");
   net.sides.third = seat(true);
   assert.equal(duelNotice(net, "http://casa:8421"), "Esperando al otro jugador: que abra http://casa:8421 en su aparato");
+});
+
+// (The top's right-hand corner is the game's buttons', and there is one
+// more of them since the music's own: a duel of four's score ran under them.)
+test("a duel of several's score stays between the top's words and the game's buttons: moved over, and made smaller only if it must", () => {
+  // Room to spare: in the middle, whole.
+  assert.deepEqual(scoreRowPlace({ total: 300, from: 250, limit: 1100, mid: 600 }), { x: 450, scale: 1 });
+  // The buttons reach in: it moves left of them.
+  assert.deepEqual(scoreRowPlace({ total: 500, from: 250, limit: 800, mid: 600 }), { x: 300, scale: 1 });
+  // The words reach in: right of them.
+  assert.deepEqual(scoreRowPlace({ total: 500, from: 400, limit: 1100, mid: 600 }), { x: 400, scale: 1 });
+  // No room for all of it: smaller, from the words to the buttons.
+  const tight = scoreRowPlace({ total: 600, from: 250, limit: 700, mid: 600 });
+  assert.equal(tight.x, 250);
+  assert.equal(tight.scale, 0.75);
+  assert.ok(Math.abs(tight.x + 600 * tight.scale - 700) < 1e-9);
+  // ... but never too small to read: then it overlaps rather than vanish.
+  assert.equal(scoreRowPlace({ total: 600, from: 250, limit: 400, mid: 600 }).scale, 0.6);
 });

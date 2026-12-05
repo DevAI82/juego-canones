@@ -2110,6 +2110,21 @@ muteBtn.addEventListener("click", () => {
   muteBtn.title = muted ? "Activar sonido" : "Silenciar sonido";
 });
 
+// The music alone, at a touch (the user's, 2026-12-05: "a quick button to
+// switch the music off"): the settings' own switch, so it is remembered,
+// and the musical duel's songs go by it too.
+const musicBtn = document.getElementById("music-btn");
+function showMusicBtn() {
+  musicBtn.classList.toggle("off", !settings.music);
+  musicBtn.title = settings.music ? "Apagar la música" : "Encender la música";
+}
+musicBtn.addEventListener("click", () => {
+  settings = { ...settings, music: !settings.music };
+  saveSettings(settings);
+  setMusicOn(settings.music);
+  showMusicBtn();
+});
+
 const pauseBtn = document.getElementById("pause-btn");
 pauseBtn.addEventListener("click", async () => {
   if (localDuel) {
@@ -2142,6 +2157,7 @@ const saveScheduler = createSaveScheduler((slot, save) => writeSave(slot, save))
 let settings = loadSettings();
 setMusicOn(settings.music);
 setEffectsOn(settings.effects);
+showMusicBtn();
 
 const toastEl = document.getElementById("toast");
 let toastTimer = null;
@@ -2201,6 +2217,14 @@ function duel() {
       music: createDuelMusic({ audioContext, audible: musicAudible }),
       onRematch: (arena, options = {}) => startNewGame(arena, { mode: "duel", ...options }),
       onLayoutChange: resizeGame,
+      // Where the buttons of the top's right-hand corner begin, in the
+      // canvas's own pixels: a duel of several keeps its score clear of them.
+      clearRight: () => {
+        const buttons = document.getElementById("top-controls").getBoundingClientRect();
+        const board = canvas.getBoundingClientRect();
+        if (!buttons.width || !board.width) return null;
+        return ((buttons.left - board.left) / board.width) * canvas.width;
+      },
       onExit: () => {
         duel().leave();
         backToNewGame();
@@ -2483,6 +2507,7 @@ menu = createMenu(document.getElementById("menu"), {
     saveSettings(settings);
     setMusicOn(settings.music);
     setEffectsOn(settings.effects);
+    showMusicBtn();
   },
 });
 

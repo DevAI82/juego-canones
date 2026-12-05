@@ -126,6 +126,7 @@ export function createDuelScreen({
   onLayoutChange,
   storage,
   music,
+  clearRight = () => null, // where along the arena the game's buttons begin (px of the duel's), or null
 }) {
   // --- a duel against the computer
   // me: the side this browser's player has in it (the left one, shown on
@@ -655,6 +656,7 @@ export function createDuelScreen({
       drag: drag || settle,
       scorch,
       bursts,
+      clearRight: clearRight(),
       notice: remote
         ? duelNotice(remote.net, remote.address)
         : sharing && d.phase === "buy"

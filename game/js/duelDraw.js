@@ -7,7 +7,7 @@
 // frames and changes nothing in the duel.
 import { ARENA, arenaOf } from "./duelArenas.js";
 import { DUEL_UNITS, otherSide, unitStats, sidesOf, zoneOf, facingOf, alliesOf } from "./duel.js";
-import { duelHud, duelHint, duelScores, roundBanner } from "./duelUI.js";
+import { duelHud, duelHint, duelScores, roundBanner, scoreRowPlace } from "./duelUI.js";
 import { partyNames } from "./duelParty.js";
 
 // Each side's colour: the left one blue, the right one red; of three or
@@ -302,7 +302,10 @@ function drawHud(ctx, scene) {
   ctx.fillStyle = "#fff";
   ctx.font = "20px sans-serif";
   ctx.fillText(hud.head, 20, 30);
-  if (!scene.watching) ctx.fillText(`${hud.money}   ·   ${hud.army}`, 20, 55);
+  const stand = `${hud.money}   ·   ${hud.army}`;
+  if (!scene.watching) ctx.fillText(stand, 20, 55);
+  // (Where the words on the left end: a score of several keeps clear of them.)
+  const wordsEnd = 20 + ctx.measureText(hud.head).width;
 
   // The score: a pip a round to win, each side's filled as it wins them.
   const mid = ARENA.width / 2;
@@ -316,23 +319,30 @@ function drawHud(ctx, scene) {
     ctx.stroke();
   };
   if (ofSeveral(view)) {
-    // A line a player, side by side: its name and its pips.
+    // A line a player, side by side: its name and its pips -- between
+    // the words on the left and the game's buttons on the right
+    // (scene.clearRight: where those begin, main.js).
     const scores = duelScores(view, scene.watching ? null : side);
     ctx.font = "bold 13px sans-serif";
     ctx.textAlign = "left";
     const PIP = 16;
-    const widths = scores.map((row) => ctx.measureText(row.name.toUpperCase()).width + 10 + hud.toWin * PIP);
     const GAP = 20;
-    let x = mid - (widths.reduce((sum, w) => sum + w, 0) + GAP * (scores.length - 1)) / 2;
+    const widths = scores.map((row) => ctx.measureText(row.name.toUpperCase()).width + 10 + hud.toWin * PIP);
+    const total = widths.reduce((sum, w) => sum + w, 0) + GAP * (scores.length - 1);
+    const limit = Math.min(ARENA.width, typeof scene.clearRight === "number" ? scene.clearRight : ARENA.width) - 14;
+    const place = scoreRowPlace({ total, from: wordsEnd + 24, limit, mid });
+    ctx.save();
+    ctx.translate(place.x, 24);
+    ctx.scale(place.scale, place.scale);
+    let x = 0;
     scores.forEach((row, n) => {
       const color = colorOf(row.side);
-      ctx.font = "bold 13px sans-serif";
       ctx.fillStyle = color;
-      ctx.fillText(row.name.toUpperCase(), x, 29);
+      ctx.fillText(row.name.toUpperCase(), x, 5);
       const from = x + widths[n] - hud.toWin * PIP + PIP / 2;
       for (let i = 0; i < hud.toWin; i++) {
         ctx.beginPath();
-        ctx.arc(from + i * PIP, 24, 6, 0, Math.PI * 2);
+        ctx.arc(from + i * PIP, 0, 6, 0, Math.PI * 2);
         ctx.fillStyle = i < row.wins ? color : "rgba(0, 0, 0, 0.45)";
         ctx.fill();
         ctx.lineWidth = 2;
@@ -341,6 +351,7 @@ function drawHud(ctx, scene) {
       }
       x += widths[n] + GAP;
     });
+    ctx.restore();
   } else {
     const rival = otherSide(side);
     ctx.font = "bold 16px sans-serif";

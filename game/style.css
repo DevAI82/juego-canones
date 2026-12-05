@@ -97,6 +97,23 @@ body {
 }
 #pause-btn.active { border-color: #ffd700; color: #ffd700; }
 #stats-btn:hover { border-color: #ffd700; }
+/* The music's own switch (the 🔊 one silences everything): crossed out
+   while the music is off. */
+#music-btn { position: relative; font-size: 24px; font-weight: bold; line-height: 1; }
+/* It stays at hand over the menus too (the rest of the game's buttons
+   don't), where the music is heard first. */
+body.menu-open #top-controls { z-index: 60; }
+#music-btn.off { color: rgba(255, 255, 255, 0.7); border-color: #8a3a34; }
+#music-btn.off::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  border-top: 3px solid #ff5a4a;
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
 
 #mode-3d-btn {
   width: auto !important;
@@ -891,7 +908,7 @@ body {
    its panels while the statistics or the end of the game are (the build
    menu, a band across the top on a narrow window, would hide the end
    screen's title). */
-body.menu-open #top-controls,
+body.menu-open #top-controls > :not(#music-btn),
 body.menu-open #build-menu,
 body.menu-open #attack-shop,
 body.menu-open #cnc-sidebar,

@@ -6,6 +6,9 @@
 // Browsers refuse to start audio before a user gesture, so the
 // AudioContext is created lazily on first use, not at module load.
 
+import { TRACKS } from "./duelTracks.js";
+import { drawTrack } from "./playlist.js";
+
 let ctx = null;
 function getCtx() {
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -50,20 +53,58 @@ function setMutedReturning(value) {
   return muted;
 }
 
-// Looping background music -- a real <audio> element rather than decoding
-// the file through the Web Audio API, since it's several minutes long and
-// just needs to loop and be volume-controlled, not shaped/mixed like the
-// short synthesized effects above. Kept quiet by default (per user
-// request: soft, balanced against gunfire/explosions, not competing with
-// them) -- MUSIC_VOLUME is deliberately well below the perceived loudness
-// of the sound effects' short, punchy envelopes.
+// Background music -- a real <audio> element rather than decoding the
+// files through the Web Audio API, since they are minutes long and just
+// need to play and be volume-controlled, not shaped/mixed like the short
+// synthesized effects above. Kept quiet by default (per user request:
+// soft, balanced against gunfire/explosions, not competing with them) --
+// MUSIC_VOLUME is deliberately well below the perceived loudness of the
+// sound effects' short, punchy envelopes.
+//
+// It used to be one tune, round and round. Now (the user's, 2026-12-05:
+// "add the musical duel's songs to the game, so that it isn't always the
+// same melody") it is that one and the musical duel's recordings, one
+// after another in a shuffled order (playlist.js).
 const MUSIC_VOLUME = 0.22;
+const MUSIC_FILES = ["assets/music.mp3", ...Object.values(TRACKS).map((track) => track.file)];
 let musicEl = null;
+let musicBag = [];
+let musicNow = null; // the file playing
+let musicWanted = false; // it should be sounding (the game isn't paused)
+let musicFailed = 0; // files in a row that wouldn't play
+function nextMusic() {
+  const drawn = drawTrack(musicBag, MUSIC_FILES, musicNow);
+  musicBag = drawn.bag;
+  musicNow = drawn.track;
+  musicEl.src = musicNow;
+}
+function playMusic() {
+  musicEl.play().catch(() => {
+    // Autoplay can still be refused in some contexts (e.g. no real
+    // gesture yet) -- harmless, the next user gesture will retry via
+    // startMusic().
+  });
+}
 function getMusicEl() {
   if (!musicEl) {
-    musicEl = new Audio("assets/music.mp3");
-    musicEl.loop = true;
+    musicEl = new Audio();
+    musicEl.loop = false;
     musicEl.volume = MUSIC_VOLUME;
+    musicEl.addEventListener("ended", () => {
+      nextMusic();
+      if (musicWanted) playMusic();
+    });
+    musicEl.addEventListener("playing", () => {
+      musicFailed = 0;
+    });
+    // A song that won't load: the next one (and silence if none will).
+    musicEl.addEventListener("error", () => {
+      musicFailed += 1;
+      if (musicFailed > MUSIC_FILES.length) return;
+      nextMusic();
+      if (musicWanted) playMusic();
+    });
+    nextMusic();
   }
   return musicEl;
 }
@@ -75,13 +116,10 @@ function syncMusicMute() {
 // a user gesture -- call this from the first click/keydown handler in
 // main.js, same moment the SFX AudioContext gets its own unlock.
 export function startMusic() {
-  const el = getMusicEl();
+  getMusicEl();
   syncMusicMute();
-  el.play().catch(() => {
-    // Autoplay can still be refused in some contexts (e.g. no real
-    // gesture yet) -- harmless, the next user gesture will retry via the
-    // same startMusic() call.
-  });
+  musicWanted = true;
+  playMusic();
 }
 
 // Pausing the game (togglePause in simulate.js) only stops the battle
@@ -89,10 +127,12 @@ export function startMusic() {
 // paused board indefinitely. main.js calls these on every state.paused
 // transition to keep the music in sync with it.
 export function pauseMusic() {
+  musicWanted = false;
   if (musicEl) musicEl.pause();
 }
 export function resumeMusic() {
-  if (musicEl) musicEl.play().catch(() => {});
+  musicWanted = true;
+  if (musicEl) playMusic();
 }
 
 // A single ramp-up-then-decay shape reused by every sound below.

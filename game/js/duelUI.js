@@ -133,6 +133,20 @@ export function duelScores(view, me) {
   return partyOrder(view, me).map((side) => ({ side, name: names[side], wins: view.wins[side] }));
 }
 
+// Where a score of several goes along the top: `total` px wide, between
+// the words on the left (which end at `from`) and the game's buttons on
+// the right (which begin at `limit`) -- about `mid` if it fits there, moved
+// over if not, and made smaller when there isn't room for all of it (no
+// smaller than can be read). { x: where it starts, scale }.
+const SCORE_SMALLEST = 0.6;
+export function scoreRowPlace({ total, from, limit, mid }) {
+  const room = Math.max(0, limit - from);
+  const scale = total <= room ? 1 : Math.max(SCORE_SMALLEST, room / total);
+  const width = total * scale;
+  const x = Math.max(from, Math.min(mid - width / 2, limit - width));
+  return { x, scale };
+}
+
 // What to do next, in a line.
 export function duelHint(view, side) {
   if (view.phase !== "buy") return "";
