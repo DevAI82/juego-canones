@@ -38,6 +38,7 @@ import { resolveControls, browserControlsEnv } from "./inputMode.js";
 import { createSaveScheduler } from "./autosave.js";
 import { readSave, writeSave, listSaves, canStore } from "./saves.js";
 import { loadSettings, saveSettings } from "./settings.js";
+import { layKeys } from "./duelRhythmDraw.js";
 import { createMenu } from "./menu.js";
 import { stepGame, canSaveGame, restoreGameSave } from "./modes.js";
 import { createAttackState, startAttack, buyUnits, upgradeUnitType, UNIT_ORDER } from "./attack.js";
@@ -2158,6 +2159,13 @@ let settings = loadSettings();
 setMusicOn(settings.music);
 setEffectsOn(settings.effects);
 showMusicBtn();
+// A musical duel's keys as this device wants them: the track's lanes
+// (duelRhythmDraw.js) and the keys for fingers under it (duel.css).
+function layDuelKeys() {
+  layKeys(settings.duelKeys);
+  document.getElementById("duel-keys").classList.toggle("numbers-left", settings.duelKeys !== "arrows-left");
+}
+layDuelKeys();
 
 const toastEl = document.getElementById("toast");
 let toastTimer = null;
@@ -2512,6 +2520,7 @@ menu = createMenu(document.getElementById("menu"), {
     setMusicOn(settings.music);
     setEffectsOn(settings.effects);
     showMusicBtn();
+    layDuelKeys();
   },
 });
 

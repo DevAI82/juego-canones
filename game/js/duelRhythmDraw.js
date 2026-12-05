@@ -1,10 +1,11 @@
 // The musical duel's 3D perspective fight overlay on the canvas:
 //   - a tilted 3D smoked-glass rhythm highway fading smoothly into horizon
 //     mist at the top, framed by chrome-silver metallic rails with glowing
-//     cyan/gold neon edge strips, pure glowing 3D neon arrow notes on the
-//     left lanes (← ↓ ↑ →) with laser hold shafts, sleek beveled dark-glass
-//     3D number tiles on the right lanes (1 2 3), and a backlit gunmetal 3D
-//     receptor dock with concentric neon shockwaves & miss sparks;
+//     cyan/gold neon edge strips, pure glowing 3D neon arrow notes on one
+//     hand's lanes (← ↓ ↑ →) with laser hold shafts, sleek beveled dark-glass
+//     3D number tiles on the other's (1 2 3) -- which hand is on the left is
+//     the player's choice (layKeys) --, and a backlit gunmetal 3D receptor
+//     dock with concentric neon shockwaves & miss sparks;
 //   - fighting-game style metallic 3D top HUD with white damage-lag bars,
 //     round pips, song/timer crest and streak badges (plus a matching Buy
 //     Phase metallic HUD for the Musical Duel hangar);
@@ -24,7 +25,7 @@ import { duelHud } from "./duelUI.js";
 // ------------------------------------------------------------ 3D perspective math
 
 const LANE = 80; // px a lane is wide at the hit line
-const GAP = 40; // px between arrows (left hand) and numbers (right hand) at the hit line
+const GAP = 40; // px between the arrows' hand and the numbers' at the hit line
 const KEY = 66; // px a note cap is across at the hit line
 const WIDTH = LANES.length * LANE + GAP; // 600 px at TRACK.line
 const MID = ARENA.width / 2; // 600
@@ -46,8 +47,24 @@ export const TRACK = {
 
 export const APPROACH = 1.8; // s a note takes from horizon to hit line
 
-// The middle of a lane at the hit line (scale = 1).
-export const laneX = (index) => TRACK.x0 + index * LANE + (index >= ARROWS.length ? GAP : 0) + LANE / 2;
+// Which hand's keys stand on the left of the track: the numbers, as on a
+// keyboard (the user's choice of default, 2026-12-05), or the arrows
+// ("arrows-left"). A matter of this screen alone (settings.js's duelKeys):
+// the keys, their lanes and what the duel is told are the same either way.
+let arrowsLeft = false;
+export function layKeys(side) {
+  arrowsLeft = side === "arrows-left";
+}
+const NUMBERS = LANES.length - ARROWS.length;
+// How many keys stand left of the gap, and a lane's place across the track
+// (0 the leftmost) -- LANES has the arrows first.
+const leftHand = () => (arrowsLeft ? ARROWS.length : NUMBERS);
+const placeOf = (index) => (arrowsLeft ? index : index < ARROWS.length ? index + NUMBERS : index - ARROWS.length);
+// The middle of a place at the hit line (scale = 1).
+const placeX = (place) => TRACK.x0 + place * LANE + (place >= leftHand() ? GAP : 0) + LANE / 2;
+
+// The middle of a lane (its index in LANES) at the hit line (scale = 1).
+export const laneX = (index) => placeX(placeOf(index));
 
 // Perspective scale at any screen Y along the highway: linear in screen Y,
 // matching exact pinhole projection of a tilted plane (1 / Z_FAR at TRACK.top,
@@ -704,8 +721,9 @@ export function drawHighway(ctx, { song, now, approach = APPROACH, streak = 0, l
   });
   ctx.globalAlpha = 1;
 
-  // Center hand separator channel between arrows (4) and numbers (3)
-  const gapCenter = (laneX(3) + laneX(4)) / 2 - MID;
+  // Center hand separator channel between the two hands' keys
+  const left = leftHand();
+  const gapCenter = (placeX(left - 1) + placeX(left)) / 2 - MID;
   highwayPoly(ctx, gapCenter - 11, gapCenter + 11, TRACK.top, TRACK.bottom);
   const gapGrad = ctx.createLinearGradient(0, TRACK.top, 0, TRACK.top + 110);
   gapGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
@@ -722,15 +740,15 @@ export function drawHighway(ctx, { song, now, approach = APPROACH, streak = 0, l
   for (let i = 0; i <= LANES.length; i++) {
     let off;
     if (i === 0) off = -WIDTH / 2;
-    else if (i === ARROWS.length) off = laneX(3) - MID + LANE / 2;
+    else if (i === left) off = placeX(left - 1) - MID + LANE / 2;
     else if (i === LANES.length) off = WIDTH / 2;
-    else off = laneX(i) - MID - LANE / 2;
+    else off = placeX(i) - MID - LANE / 2;
     ctx.beginPath();
     ctx.moveTo(highwayX(off, TRACK.top), TRACK.top);
     ctx.lineTo(highwayX(off, TRACK.bottom), TRACK.bottom);
     ctx.stroke();
-    if (i === ARROWS.length) {
-      const rightStart = laneX(4) - MID - LANE / 2;
+    if (i === left) {
+      const rightStart = placeX(left) - MID - LANE / 2;
       ctx.beginPath();
       ctx.moveTo(highwayX(rightStart, TRACK.top), TRACK.top);
       ctx.lineTo(highwayX(rightStart, TRACK.bottom), TRACK.bottom);
@@ -922,7 +940,7 @@ export function drawRhythm(ctx, scene) {
     shout(ctx, "¡PREPÁRATE!", MID, TRACK.top + 162, { size: 40, color: "#ffe27a", glow: "#ff9900" });
     ctx.font = "bold 17px sans-serif";
     ctx.fillStyle = "#e2f1ff";
-    ctx.fillText("Pulsa flechas (←↓↑→) y números (1 2 3) en la línea", MID, TRACK.top + 208);
+    ctx.fillText(arrowsLeft ? "Pulsa flechas (←↓↑→) y números (1 2 3) en la línea" : "Pulsa números (1 2 3) y flechas (←↓↑→) en la línea", MID, TRACK.top + 208);
     ctx.fillText("Mantén pulsadas las notas con cola láser", MID, TRACK.top + 236);
     ctx.fillStyle = "#ffb4a8";
     ctx.fillText("Si fallas, dispara el rival · Si falla él, disparas tú", MID, TRACK.top + 268);

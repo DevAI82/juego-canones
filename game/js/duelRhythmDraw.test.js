@@ -7,7 +7,7 @@ import { fightChart } from "./duelSongs.js";
 import { TRACKS } from "./duelTracks.js";
 import { HIT_WINDOW, createMusicalDuel, stepMusicalDuel, pressKey, songClock } from "./duelRhythm.js";
 import { duelHud, duelHint } from "./duelUI.js";
-import { TRACK, APPROACH, laneX, laneXAt, scaleAtY, perspectiveAt, keyY, laneAt, cheer, shakeOf, approachOf } from "./duelRhythmDraw.js";
+import { TRACK, APPROACH, laneX, laneXAt, scaleAtY, perspectiveAt, keyY, laneAt, layKeys, cheer, shakeOf, approachOf } from "./duelRhythmDraw.js";
 
 // (As the musical duel's other tests: on the song written as notes.)
 for (const id of Object.keys(TRACKS)) delete TRACKS[id];
@@ -18,10 +18,32 @@ test("the track takes the middle of the arena, the arrows on one side and the nu
   assert.ok(TRACK.x1 - TRACK.x0 >= 600, `${TRACK.x1 - TRACK.x0} px wide`);
   assert.ok(TRACK.bottom - TRACK.top >= 0.8 * ARENA.height);
   assert.ok(TRACK.top >= 70, "under the duel's score and clock");
+  // The numbers on the left and the arrows on the right, as a keyboard has
+  // them (the user's choice of default, 2026-12-05).
   const xs = LANES.map((_, i) => laneX(i));
-  for (let i = 1; i < xs.length; i++) assert.ok(xs[i] > xs[i - 1]);
-  assert.ok(xs[4] - xs[3] > xs[1] - xs[0], "a gap between the two hands");
-  assert.ok(xs[0] > TRACK.x0 && xs[xs.length - 1] < TRACK.x1);
+  const across = [4, 5, 6, 0, 1, 2, 3].map((i) => xs[i]);
+  for (let i = 1; i < across.length; i++) assert.ok(across[i] > across[i - 1], `${across}`);
+  assert.ok(xs[0] - xs[6] > xs[1] - xs[0], "a gap between the two hands");
+  assert.ok(across[0] > TRACK.x0 && across[6] < TRACK.x1);
+});
+
+test("the arrows can be had on the left instead, and the track is the same turned round", () => {
+  const numbersLeft = LANES.map((_, i) => laneX(i));
+  try {
+    layKeys("arrows-left");
+    const xs = LANES.map((_, i) => laneX(i));
+    for (let i = 1; i < xs.length; i++) assert.ok(xs[i] > xs[i - 1], `${xs}`);
+    assert.ok(xs[4] - xs[3] > xs[1] - xs[0], "a gap between the two hands");
+    assert.ok(xs[0] > TRACK.x0 && xs[6] < TRACK.x1);
+    assert.deepEqual([xs[0], xs[6]], [numbersLeft[4], numbersLeft[3]], "the same places, end to end");
+    LANES.forEach((lane, i) => assert.equal(laneAt({ x: laneX(i), y: TRACK.line }), lane));
+    assert.equal(laneAt({ x: (xs[3] + xs[4]) / 2, y: TRACK.line }), null, "between the two hands");
+    layKeys("sideways");
+    assert.deepEqual(LANES.map((_, i) => laneX(i)), numbersLeft, "anything else is the default");
+  } finally {
+    layKeys("numbers-left");
+  }
+  assert.deepEqual(LANES.map((_, i) => laneX(i)), numbersLeft);
 });
 
 test("a key comes in at the top and is on the line at its moment", () => {
@@ -37,13 +59,13 @@ test("a finger on a lane presses its key (in 3D perspective)", () => {
     assert.equal(laneAt({ x: laneXAt(i, 360), y: 360 }), lane);
   });
   assert.equal(laneAt({ x: TRACK.x0 - 30, y: TRACK.line }), null);
-  assert.equal(laneAt({ x: (laneX(3) + laneX(4)) / 2, y: TRACK.line }), null, "between the two hands");
+  assert.equal(laneAt({ x: (laneX(6) + laneX(0)) / 2, y: TRACK.line }), null, "between the two hands");
   assert.equal(laneAt({ x: laneX(0), y: TRACK.top - 20 }), null);
   // Perspective narrows smoothly toward the horizon and expands to 1.0 at the hit line.
   assert.ok(scaleAtY(TRACK.top) < 0.5 && scaleAtY(TRACK.top) > 0.3);
   assert.ok(Math.abs(scaleAtY(TRACK.line) - 1) < 1e-9);
   assert.ok(scaleAtY(TRACK.bottom) > 1);
-  assert.ok(laneXAt(0, TRACK.top) > laneX(0) && laneXAt(6, TRACK.top) < laneX(6), "lanes converge toward vanishing point");
+  assert.ok(laneXAt(4, TRACK.top) > laneX(4) && laneXAt(3, TRACK.top) < laneX(3), "lanes converge toward vanishing point");
   assert.equal(perspectiveAt(0).y, TRACK.top);
   assert.equal(perspectiveAt(1).y, TRACK.line);
 });

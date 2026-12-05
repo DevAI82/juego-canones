@@ -693,6 +693,9 @@
   -webkit-touch-callout: none;
 }
 #duel-keys.hidden { display: none; }
+/* (The numbers under the left thumb and the arrows under the right, as the
+   track has them: main.js's layDuelKeys.) */
+#duel-keys.numbers-left { flex-direction: row-reverse; }
 
 .dk-group {
   display: grid;
