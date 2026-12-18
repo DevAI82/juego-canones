@@ -12,6 +12,8 @@ test("there are ten defences and ten attacks, each with a name, a line of text a
   for (const puzzle of PUZZLES) {
     assert.ok(PUZZLE_BOARDS[puzzle.board], `${puzzle.id}: no board ${puzzle.board}`);
     assert.ok(puzzle.name && puzzle.text, `${puzzle.id} lacks its words`);
+    // (One line of the band over the board, beside the corner's buttons.)
+    assert.ok(puzzle.text.length <= 96, `${puzzle.id}'s text is ${puzzle.text.length} letters long`);
     assert.equal(puzzleById(puzzle.id), puzzle);
   }
   assert.equal(puzzleById("nothing"), null);

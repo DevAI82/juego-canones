@@ -75,7 +75,7 @@ const DEFENSE = [
     id: "d6",
     board: "puzzle1",
     name: "El tanque y las motos",
-    text: "Las torres disparan primero al tanque… y las motos aprovechan. Una torre doble, un solo sitio bueno.",
+    text: "Las torres disparan primero al tanque… y las motos aprovechan. Una torre doble: ¿dónde?",
     wave: [
       { type: "tank", count: 1 },
       { type: "motorcycle", count: 5, gap: 0.8, at: 6 },
@@ -189,7 +189,7 @@ const ATTACK = [
     id: "a5",
     board: "puzzle1",
     name: "El escudo",
-    text: "Tienen que llegar los tres soldados. Las torres disparan primero al tanque: úsalo… y haz esperar a los demás.",
+    text: "Tienen que llegar los tres soldados. Las torres disparan antes al tanque: que vaya delante.",
     defence: { towers: towers(["basic", 3]), walls: [] },
     units: { soldier: 3, tank: 1 },
     waits: 1,

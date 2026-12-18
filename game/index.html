@@ -16,6 +16,7 @@
   <meta name="apple-mobile-web-app-title" content="Tower Defense" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="duel.css" />
+  <link rel="stylesheet" href="puzzle.css" />
 </head>
 <body>
   <div id="game-viewport">
@@ -82,6 +83,11 @@
               <button class="menu-choice" data-mode="duel">
                 <span class="menu-choice-name">Duelo</span>
                 <span class="menu-choice-desc">Tu ejército contra otro, asalto a asalto</span>
+              </button>
+              <!-- The puzzles (js/puzzleScreen.js): plan, press «Probar», watch. -->
+              <button class="menu-choice" data-mode="puzzle">
+                <span class="menu-choice-name">🧩 Puzzles</span>
+                <span class="menu-choice-desc">Retos de defensa y de ataque: piensa tu plan con calma y mira si funciona</span>
               </button>
               <!-- The musical duel, on trial (js/duelRhythm.js). -->
               <button class="menu-choice" data-mode="duelMusic">
@@ -156,6 +162,11 @@
                 <span class="menu-choice-desc">Todos contra todos: gana quien se lleve tres asaltos</span>
               </button>
             </div>
+            <button class="menu-back">Volver</button>
+          </div>
+          <!-- The puzzles' list: js/puzzleScreen.js fills it. -->
+          <div class="menu-screen hidden" data-screen="puzzles">
+            <div class="puzzle-list"></div>
             <button class="menu-back">Volver</button>
           </div>
           <!-- The duel's profile and arenas: js/duelUI.js fills it. -->
@@ -324,6 +335,7 @@
       <div id="toast" class="hidden"></div>
       <div id="musical-hangar" class="hidden"></div>
       <div id="duel-result" class="hidden"></div>
+      <div id="puzzle-result" class="hidden"></div>
       <div id="gameend-overlay" class="hidden">
         <div id="gameend-modal">
           <div id="gameend-title"></div>

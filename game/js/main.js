@@ -57,6 +57,8 @@ import {
 } from "./attackDraw.js";
 import { initShop, updateShop, initUnitUpgrades, updateUnitUpgrades, attackHudLines, defenderHudLines, attackSummary } from "./attackUI.js";
 import { createDuelScreen } from "./duelScreen.js";
+import { createPuzzleScreen } from "./puzzleScreen.js";
+import { PUZZLE_BOARDS } from "./puzzleBoards.js";
 import { createDuelMusic } from "./duelMusic.js";
 import { arenaOf } from "./duelArenas.js";
 import { BUILDING_TYPES, BUILDING_ORDER, PHASE_COUNT, SHEET_COLS, buildingProgress, constructionFrame } from "./buildings.js";
@@ -229,7 +231,11 @@ let localDuel = false;
 const netDuel = () => networked && !localDuel && net.kind === "duel" && Boolean(state && state.mode === "duel");
 const dueling = () => localDuel || netDuel();
 // The games that run in this browser even on the home server's page.
-const localGame = () => isRtsGame() || localDuel;
+// A puzzle (puzzleScreen.js) runs in this browser too, wherever the page is
+// from; `state` is then the puzzle's try, or its board with the plan on it.
+let localPuzzle = false;
+const puzzling = () => localPuzzle;
+const localGame = () => isRtsGame() || localDuel || localPuzzle;
 
 function resizeGame() {
   const winW = window.innerWidth;
@@ -446,6 +452,11 @@ for (let level = 1; level <= MAX_LEVEL; level++) {
   const d = levelData(level);
   mapImages[level] = loadImage(d.mapImage);
   if (d.foreground) foregroundImages[level] = loadImage(d.foreground.image);
+}
+// The puzzles' small boards (puzzleBoards.js) are levels too, by their key.
+for (const [key, board] of Object.entries(PUZZLE_BOARDS)) {
+  mapImages[key] = loadImage(board.mapImage);
+  if (board.foreground) foregroundImages[key] = loadImage(board.foreground.image);
 }
 const sprites = {
   explosion: loadImage("assets/explosion.png"),
@@ -2132,6 +2143,7 @@ pauseBtn.addEventListener("click", async () => {
     state.paused = !state.paused;
     return;
   }
+  if (puzzling()) return puzzle().togglePause();
   if (state.gameOver || state.win || state.levelComplete) return;
   if (!versusGame() && !netDuel()) return actions.pause();
   // One against the other, only the side that paused carries on (versus.js).
@@ -2206,6 +2218,15 @@ async function listSavesForMenu() {
 // asked for. While a duel lasts it has the frame and the pointer to itself
 // (loop() and the pointer's handlers hand them over), and the attack mode's
 // shop and unit panel hold its own.
+// Where the buttons of the top's right-hand corner begin, in the canvas's
+// own pixels (null while they aren't laid out).
+function topControlsLeft() {
+  const buttons = document.getElementById("top-controls").getBoundingClientRect();
+  const board = canvas.getBoundingClientRect();
+  if (!buttons.width || !board.width) return null;
+  return ((buttons.left - board.left) / board.width) * canvas.width;
+}
+
 let duelScreen = null;
 let duelPanels = false; // the shop and the unit panel hold the duel's
 function duel() {
@@ -2227,12 +2248,7 @@ function duel() {
       onLayoutChange: resizeGame,
       // Where the buttons of the top's right-hand corner begin, in the
       // canvas's own pixels: a duel of several keeps its score clear of them.
-      clearRight: () => {
-        const buttons = document.getElementById("top-controls").getBoundingClientRect();
-        const board = canvas.getBoundingClientRect();
-        if (!buttons.width || !board.width) return null;
-        return ((buttons.left - board.left) / board.width) * canvas.width;
-      },
+      clearRight: topControlsLeft,
       onExit: () => {
         duel().leave();
         backToNewGame();
@@ -2255,16 +2271,83 @@ function showDuelPanels() {
   resizeGame();
 }
 
+// The puzzles' screen (puzzleScreen.js), made when one is first asked for.
+// While a puzzle lasts it has the pointer to itself and the attack mode's
+// shop holds its panel; the board is drawn by loop() with the defence
+// game's own code, at the size that fills the screen.
+let puzzleScreen = null;
+let puzzlePanels = false; // the shop holds a puzzle's panel
+function puzzle() {
+  if (!puzzleScreen) {
+    puzzleScreen = createPuzzleScreen({
+      panelEl: attackShopEl,
+      resultEl: document.getElementById("puzzle-result"),
+      showToast,
+      playSound,
+      onStart: (id) => startNewGame(id, { mode: "puzzle" }),
+      onList: backToPuzzles,
+      onLayoutChange: resizeGame,
+    });
+  }
+  return puzzleScreen;
+}
+
+function showPuzzlePanels() {
+  puzzle().mount();
+  puzzlePanels = true;
+  buildMenuEl.classList.add("hidden");
+  attackShopEl.classList.remove("hidden");
+  unitUpgradeEl.classList.add("hidden");
+  skipWaveBtn.classList.add("hidden");
+  upgradePanelEl.classList.add("hidden");
+  resizeGame();
+}
+
+// Where a puzzle's board is drawn: as big as fits under the band its words
+// take at the top of the canvas, in the middle.
+const PUZZLE_BAND = 92;
+function puzzleView() {
+  const { w, h } = worldSize(state.level);
+  const k = Math.min(CANVAS_WIDTH / w, (CANVAS_HEIGHT - PUZZLE_BAND) / h);
+  return { k, x: (CANVAS_WIDTH - w * k) / 2, y: PUZZLE_BAND, w, h };
+}
+function boardPoint(evt) {
+  const at = canvasPoint(evt);
+  const view = puzzleView();
+  return { x: (at.x - view.x) / view.k, y: (at.y - view.y) / view.k };
+}
+
+// Out of a puzzle, to the menu's list of them.
+function backToPuzzles() {
+  if (!networked || localGame()) started = false;
+  leaveLocalDuel();
+  menu.openPuzzles();
+  resizeGame();
+}
+
+function leaveLocalPuzzle() {
+  if (!localPuzzle) return;
+  localPuzzle = false;
+  puzzle().leave();
+  afterLocalGame();
+}
+
 // A duel against the computer is left: on the home server's page the
 // house's game, whose news were set aside meanwhile, is this tab's again.
+// (A puzzle is left the same way, and with it.)
 function leaveLocalDuel() {
+  leaveLocalPuzzle();
   if (!localDuel) return;
   localDuel = false;
   duel().leave();
-  // The duel's state is nothing the board's own frame can draw (it has no
-  // enemies, no towers: loop() would throw and stop for good). Until
-  // another game takes its place a blank one stands in, as when the page
-  // opens.
+  afterLocalGame();
+}
+
+function afterLocalGame() {
+  // A duel's state (or a puzzle's) is nothing the board's own frame should
+  // draw (a duel's has no enemies, no towers: loop() would throw and stop
+  // for good). Until another game takes its place a blank one stands in, as
+  // when the page opens.
   state = createGameState();
   if (!networked) {
     started = false;
@@ -2292,13 +2375,17 @@ function enterGame() {
   lastCameraLevel = null;
   showGameEndOverlay(false);
   gameEndShown = false;
-  if (dueling()) {
-    showDuelPanels();
-  } else if (duelPanels) {
+  if (!dueling() && duelPanels) {
     duel().leave();
     mountAttackPanels();
     duelPanels = false;
   }
+  if (!puzzling() && puzzlePanels) {
+    mountAttackPanels();
+    puzzlePanels = false;
+  }
+  if (dueling()) showDuelPanels();
+  if (puzzling()) showPuzzlePanels();
 
   const isRts = Boolean(state && (state.isRts || state.mode === "rts"));
   if (cncSidebarEl) cncSidebarEl.classList.toggle("hidden", !isRts);
@@ -2318,6 +2405,11 @@ function enterGame() {
       // the musical duel replaces it with its own 3D photorealistic hangar.
       buildMenuEl.classList.add("hidden");
       attackShopEl.classList.toggle("hidden", Boolean(state && state.musical));
+      unitUpgradeEl.classList.add("hidden");
+      skipWaveBtn.classList.add("hidden");
+    } else if (puzzling()) {
+      buildMenuEl.classList.add("hidden");
+      attackShopEl.classList.remove("hidden");
       unitUpgradeEl.classList.add("hidden");
       skipWaveBtn.classList.add("hidden");
     } else if (state && state.mode === "attack") {
@@ -2370,7 +2462,7 @@ async function startNewGame(
     return;
   }
   if (mode !== "duel") leaveLocalDuel();
-  if (networked && mode !== "rts" && mode !== "duel") {
+  if (networked && mode !== "rts" && mode !== "duel" && mode !== "puzzle") {
     const result = await askServer(mode === "versus" ? { type: "newVersus", level, side, money } : { type: "restart", level });
     if (!result.ok) return showToast(result.reason === "game-in-progress" ? GAME_IN_PROGRESS : "No se ha podido empezar la partida");
   }
@@ -2389,6 +2481,10 @@ async function startNewGame(
     localDuel = true;
     // (rivals: the league's duel against that many of its computers.)
     state = duel().start(level, { musical, math, players, shared, teams, ...(rivals ? { rivals } : {}) });
+  } else if (mode === "puzzle") {
+    // `level` is the puzzle's id (puzzles.js); it runs in this browser.
+    localPuzzle = true;
+    state = puzzle().start(level);
   } else if (mode === "attack") {
     state = createAttackState(level, difficulty);
   } else if (mode === "versus") {
@@ -2398,7 +2494,7 @@ async function startNewGame(
     state = createGameState(level);
   }
 
-  if (mode !== "duel") saveScheduler.reset(state); // a duel is never saved
+  if (mode !== "duel" && mode !== "puzzle") saveScheduler.reset(state); // a duel is never saved, nor a puzzle
   started = true;
   prevSnapshot = null;
   window.__gameState = () => state;
@@ -2434,6 +2530,7 @@ async function loadSlot(slot) {
 
 async function saveToSlot(slot) {
   if (dueling()) return showToast("Un duelo no se guarda: tu perfil se guarda al terminarlo");
+  if (puzzling()) return showToast("Un puzzle no se guarda: tus estrellas se guardan solas");
   if (networked) {
     const result = await askServer({ type: "save", slot });
     const later = attacking() ? "Se guardará al empezar la ronda siguiente" : "Se guardará al terminar la oleada";
@@ -2464,7 +2561,7 @@ function openPauseMenu() {
   }
   menu.openPause();
   // A duel is never saved (its design, §14).
-  document.querySelector('#menu [data-screen="pause"] [data-go="save"]').classList.toggle("hidden", dueling());
+  document.querySelector('#menu [data-screen="pause"] [data-go="save"]').classList.toggle("hidden", dueling() || puzzling());
   resizeGame();
 }
 
@@ -2495,6 +2592,7 @@ menu = createMenu(document.getElementById("menu"), {
   onSave: saveToSlot,
   onRecords: openStatsModal,
   renderDuel: (el, start, options) => duel().renderLobby(el, start, options),
+  renderPuzzles: (el, start) => puzzle().renderList(el, start),
   onQuitToMain: () => {
     if (!networked || localGame()) started = false;
     const bMenu = document.getElementById("build-menu");
@@ -3198,6 +3296,10 @@ canvas.addEventListener("pointerdown", (evt) => {
     if (started && !menu.isOpen()) duel().pointerDown(canvasPoint(evt));
     return;
   }
+  if (puzzling()) {
+    if (started && !menu.isOpen()) puzzle().pointerDown(boardPoint(evt));
+    return;
+  }
   if (pinchDown(evt)) return;
   if (commanding()) {
     if (!started || state.gameOver) return;
@@ -3320,6 +3422,7 @@ canvas.addEventListener("pointerdown", (evt) => {
 
 canvas.addEventListener("pointermove", (evt) => {
   if (dueling()) return void duel().pointerMove(canvasPoint(evt));
+  if (puzzling()) return void puzzle().pointerMove(boardPoint(evt));
   if (pinchMove(evt)) return;
   const pos = worldPos(evt);
   mouseX = pos.x;
@@ -3377,6 +3480,7 @@ canvas.addEventListener("pointermove", (evt) => {
 
 window.addEventListener("pointerup", (evt) => {
   if (dueling()) return void duel().pointerUp();
+  if (puzzling()) return;
   if (pinchUp(evt)) {
     minimapDragging = false;
     wallPaint = null;
@@ -3483,7 +3587,7 @@ canvas.addEventListener(
   "wheel",
   (evt) => {
     evt.preventDefault();
-    if (dueling()) return; // an arena fits the screen: nothing to zoom
+    if (dueling() || puzzling()) return; // an arena fits the screen, and a puzzle's board: nothing to zoom
     const rect = canvas.getBoundingClientRect();
     const cx = ((evt.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
     const cy = ((evt.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
@@ -3513,6 +3617,14 @@ window.addEventListener("keydown", (evt) => {
   const key = evt.key.toLowerCase();
   if (key === "f") {
     toggleFullscreen();
+    return;
+  }
+  if (puzzling()) {
+    // A puzzle is played with the pointer; Esc is the menu's.
+    if (key === "escape") {
+      if (menu.isOpen()) menu.back();
+      else openPauseMenu();
+    }
     return;
   }
   if (dueling()) {
@@ -5088,6 +5200,24 @@ async function boot() {
 
 let lastTime = performance.now();
 
+// The defence game's board, over its map: walls, towers, units, what stands
+// in front of them, shots. (A puzzle's is drawn with it too.)
+function drawDefenceWorld(view) {
+  drawWalls(view.walls || []);
+  // The support buildings (buildings.js) -- none in any mode yet.
+  drawBuildings(state.buildings || []);
+  for (const t of view.towers) drawTower(t);
+  for (const e of byDepth(view.enemies)) drawEnemy(e);
+  drawForeground(state.level);
+  // Over the foreground: a rocket truck shelling from behind a skyscraper
+  // still shows where it's firing from.
+  for (const e of view.enemies) if (e.holding) drawSiegeDesignator(e);
+  for (const p of view.projectiles) drawProjectile(p);
+  for (const bm of view.beams) drawBeam(bm);
+  for (const ex of view.explosions) drawExplosion(ex);
+  drawAirEffects(fx, ctx);
+}
+
 function loop(now) {
   // Never negative: a frame stamped earlier than the last one (it can
   // happen on the very first frame) must not run the game backwards.
@@ -5122,6 +5252,46 @@ function loop(now) {
       remote: netDuel() ? { state, net, ask: askServer, address: homeAddress(), at: snapshotAt } : null,
     });
     syncMusicToPause();
+    pauseBtn.textContent = state.paused ? "▶" : "⏸";
+    pauseBtn.title = state.paused ? "Reanudar" : "Pausar";
+    pauseBtn.classList.toggle("active", Boolean(state.paused));
+    requestAnimationFrame(loop);
+    return;
+  }
+  if (puzzling()) {
+    // A puzzle (puzzleScreen.js): its own step and its own words, but the
+    // board, the towers and the units are the defence game's, drawn here
+    // at the size that fills the canvas. It stands still behind a menu.
+    if (!puzzlePanels) showPuzzlePanels();
+    else if (!menu.isOpen() && attackShopEl.classList.contains("hidden")) {
+      attackShopEl.classList.remove("hidden"); // (the main menu hid it)
+      resizeGame();
+    }
+    state = puzzle().frame(dt, { running: started && !menu.isOpen() });
+    playNewShotSounds();
+    syncMusicToPause();
+    if (state.level !== lastCameraLevel) {
+      lastCameraLevel = state.level;
+      clearEffects(fx);
+    }
+    ctx.fillStyle = "#0b1114";
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.save();
+    const { k, x, y, w, h } = puzzleView();
+    ctx.translate(x, y);
+    ctx.scale(k, k);
+    // (Nothing of the board shows outside it: a unit comes in from beyond its edge.)
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
+    if (ready(mapImages[state.level])) drawMap(ctx, mapImages[state.level], w, h);
+    else puzzle().drawGround(ctx);
+    if (!state.paused) stepEffects(fx, state, dt);
+    drawGroundEffects(fx, ctx, wreckSprite);
+    puzzle().drawUnder(ctx);
+    drawDefenceWorld(state);
+    ctx.restore();
+    puzzle().drawHud(ctx, CANVAS_WIDTH, PUZZLE_BAND, topControlsLeft());
     pauseBtn.textContent = state.paused ? "▶" : "⏸";
     pauseBtn.title = state.paused ? "Reanudar" : "Pausar";
     pauseBtn.classList.toggle("active", Boolean(state.paused));
@@ -5200,19 +5370,7 @@ function loop(now) {
     } else if (commanding()) {
       drawAttackWorld(view, now);
     } else {
-      drawWalls(view.walls || []);
-      // The support buildings (buildings.js) -- none in any mode yet.
-      drawBuildings(state.buildings || []);
-      for (const t of view.towers) drawTower(t);
-      for (const e of byDepth(view.enemies)) drawEnemy(e);
-      drawForeground(state.level);
-      // Over the foreground: a rocket truck shelling from behind a skyscraper
-      // still shows where it's firing from.
-      for (const e of view.enemies) if (e.holding) drawSiegeDesignator(e);
-      for (const p of view.projectiles) drawProjectile(p);
-      for (const bm of view.beams) drawBeam(bm);
-      for (const ex of view.explosions) drawExplosion(ex);
-      drawAirEffects(fx, ctx);
+      drawDefenceWorld(view);
     }
   }
 

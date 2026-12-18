@@ -126,6 +126,7 @@ export function createMenu(root, handlers) {
     else if (name === "mode") renderMode();
     else if (name === "levels") renderLevels();
     else if (name === "duel") renderDuel();
+    else if (name === "puzzles") renderPuzzles();
     else if (name === "duel-party") renderParty();
     else if (name === "duel-rival") {
       // (Another player, each on their own device: at home only.)
@@ -251,6 +252,18 @@ export function createMenu(root, handlers) {
   // (duelVersus: against another player at home rather than the computer.)
   function renderDuel() {
     if (handlers.renderDuel) handlers.renderDuel(root.querySelector(".duel-lobby"), chooseDuel, { versus: duelVersus });
+  }
+
+  // The puzzles' list (puzzleScreen.js fills it); picking one starts it. A
+  // puzzle is never saved and runs in this browser, wherever the page is
+  // from: like a duel against the computer, only a game under way is asked
+  // about.
+  function renderPuzzles() {
+    if (handlers.renderPuzzles) handlers.renderPuzzles(root.querySelector(".puzzle-list"), choosePuzzle);
+  }
+  async function choosePuzzle(id) {
+    if (handlers.hasGame() && !(await confirm("Dejarás la partida en curso. ¿Empezar el puzzle?"))) return;
+    handlers.onNewGame(id, { mode: "puzzle" });
   }
 
   // A duel is never saved, so it takes no saved game's place: only a game
@@ -502,6 +515,7 @@ export function createMenu(root, handlers) {
       if (chosenMode === "rts") {
         return show("rts-mode");
       }
+      if (chosenMode === "puzzle") return show("puzzles");
       // The musical duel, on trial: one league. At home, first against
       // whom; solo, it is against the computer.
       // (The Duelo Matemático is the same duel, with questions for keys.)
@@ -574,6 +588,12 @@ export function createMenu(root, handlers) {
     openNewGame: () => {
       open("main", "home");
       show("mode");
+    },
+    // Out of a puzzle: its list, with «Volver» leading to the ways to play.
+    openPuzzles: () => {
+      open("main", "home");
+      show("mode");
+      show("puzzles");
     },
     // One against the other, for a tab without a side: join or watch
     // (renderSeat). Called again as the sides change, it just refreshes.
