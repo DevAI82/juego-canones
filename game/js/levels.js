@@ -12,6 +12,7 @@ import {
   distanceToPath,
   pointInPolygon,
 } from "./map.js";
+import { PUZZLE_BOARDS } from "./puzzleBoards.js";
 
 // Level 2's road forks: two separate approaches (one entering from the
 // upper-left ruins, one from the upper-right) that merge into a single
@@ -669,8 +670,9 @@ export const LEVELS = {
   },
 };
 
+// (A puzzle's board, puzzleBoards.js, is a level too, by its key.)
 export function levelData(level) {
-  return LEVELS[level] || LEVELS[1];
+  return LEVELS[level] || PUZZLE_BOARDS[level] || LEVELS[1];
 }
 
 // The edges of a level's water polygons where water meets land (not the
