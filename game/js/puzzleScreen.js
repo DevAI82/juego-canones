@@ -153,7 +153,9 @@ export function createPuzzleScreen({ panelEl, resultEl, showToast, playSound, on
                return `<button class="pz-chip" data-index="${i}" ${phase !== "plan" ? "disabled" : ""} title="${PIECE_NAMES[type]}: tocar para quitar"><b>${i + 1}</b>${icon}</button>`;
              })
              .join("") || `<span class="pz-line-empty">Toca una unidad para ponerla en la fila</span>`
-         }</div>`
+         }</div>${
+           entriesOf(session.puzzle).length > 1 ? `<div class="pz-tip">Hay varias entradas: toca en el mapa la que quieras.</div>` : ""
+         }`
       : `<div class="pz-tip">Elige una pieza y toca un sitio del mapa. Toca una torre o un muro para quitarlo.</div>`;
     const actions =
       phase === "plan"
@@ -402,7 +404,9 @@ export function createPuzzleScreen({ panelEl, resultEl, showToast, playSound, on
 
   // A label kept inside the board, beside a point at its edge.
   function sideLabel(ctx, b, text, at, colour) {
-    const x = Math.min(b.worldWidth - 70, Math.max(70, at.x - Math.cos(at.angle) * 4));
+    ctx.font = "bold 13px sans-serif"; // (label()'s, to know how wide the words are)
+    const half = ctx.measureText(text).width / 2 + 8;
+    const x = Math.min(b.worldWidth - half, Math.max(half, at.x - Math.cos(at.angle) * 4));
     const y = at.y < 60 ? at.y + 34 : at.y - 34;
     label(ctx, text, x, y, colour);
   }
